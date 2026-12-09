@@ -297,6 +297,7 @@ const storyPages=[
 let opening=null;
 
 function startStory() {
+  sound?.setMenuMusic?.(null);
   sound?.unlock();
   opening={elapsed:0,page:0,typed:0,lastKeystroke:-Infinity};
   state="story";
@@ -394,7 +395,10 @@ function drawStory(dt) {
 }
 
 el("story").onclick=advanceStory;
-el("story-start").onclick=()=>showMapSelection(true);
+el("story-start").onclick=()=>{
+  if(!mainlineSelection) sound?.playMainlineSelect?.();
+  showMapSelection(true);
+};
 el("map-selection-back").onclick=()=>showMapSelection(false);
 
 function showMenu() {
@@ -426,12 +430,28 @@ function saveMainlineProgress(unlocked) {
 }
 
 el("mainline-reset").onclick=()=>{
+  if(!window.confirm("要重置主线解锁进度吗？关卡会恢复到仅第一关开放。")) return;
+  if(!window.confirm("最后确认：确定重新锁定后续主线关卡？")) return;
   saveMainlineProgress(0);
   track=tracks[0];
   showMapSelection(mainlineSelection);
 };
 let assistDriving=false;
 try { assistDriving=localStorage.getItem("apex-assist-driving")==="true"; } catch {}
+let turboMode=false;
+try { turboMode=localStorage.getItem("apex-turbo-mode")==="true"; } catch {}
+const turboButton=el("turbo-mode");
+function updateTurboMode() {
+  turboButton.textContent=turboMode ? "极速模式 · 开" : "极速模式 · 关";
+  turboButton.ariaPressed=String(turboMode);
+}
+turboButton.onclick=()=>{
+  turboMode=!turboMode;
+  try { localStorage.setItem("apex-turbo-mode",String(turboMode)); } catch {}
+  updateTurboMode();
+};
+updateTurboMode();
+
 const drivingModeButton=el("driving-mode");
 function updateDrivingMode() {
   drivingModeButton.textContent=assistDriving ? "驾驶方式 · 辅助驾驶" : "驾驶方式 · 原版";
@@ -444,18 +464,54 @@ drivingModeButton.onclick=()=>{
 };
 updateDrivingMode();
 
+const mainlineNodeOffsets=[18,-65,53,-20,68,-53,29,-74,11];
+let mainlineLoading=false;
+
+function launchMainline(index,button) {
+  if(mainlineLoading || state!=="menu") return;
+  mainlineLoading=true;
+  sound?.setMenuMusic?.(null);
+  const menu=el("menu");
+  const flash=el("mainline-load");
+  const bounds=button.getBoundingClientRect();
+  flash.style.setProperty("--launch-x",(bounds.left+bounds.width/2)+"px");
+  flash.style.setProperty("--launch-y",(bounds.top+bounds.height/2)+"px");
+  el("mainline-load-label").textContent="正在载入 · "+tracks[index].name;
+  menu.inert=true;
+  flash.hidden=false;
+  sound?.unlock();
+  sound?.play("storyShockwave",.34);
+  setTimeout(()=>{
+    if(index===0 && !developerMode) startStory();
+    else start(index);
+  },2050);
+  setTimeout(()=>{
+    flash.hidden=true;
+    menu.inert=false;
+    mainlineLoading=false;
+  },3200);
+}
+
 function showMapSelection(mainline) {
+  sound?.setMenuMusic?.(mainline ? "mainline" : "home");
   mainlineSelection=mainline;
   el("menu").classList.toggle("mainline-selection",mainline);
   el("tracks").classList.toggle("mainline-route",mainline);
   el("map-selection-title").textContent=mainline ? "主线选关" : "自由竞速";
   el("map-selection-back").hidden=!mainline;
-  el("tracks").replaceChildren(...(mainline || developerMode ? careerOrder : selectableMaps).map(i => {
+  el("tracks").replaceChildren(...(mainline || developerMode ? careerOrder : selectableMaps).map((i,position) => {
     const item=tracks[i];
     const button = document.createElement("button");
     button.className = "card";
     button.type = "button";
-    if(mainline && !developerMode && careerOrder.indexOf(i)>mainlineUnlocked) {
+    if(mainline) {
+      const offset=mainlineNodeOffsets[position];
+      const rise=(mainlineNodeOffsets[position+1] ?? offset)-offset;
+      button.style.setProperty("--node-offset",offset+"px");
+      button.style.setProperty("--link-width",Math.hypot(44,rise)+"px");
+      button.style.setProperty("--link-angle",Math.atan2(rise,44)+"rad");
+    }
+    if(mainline && !developerMode && position>mainlineUnlocked) {
       button.disabled=true;
       button.classList.add("locked-stage");
       button.innerHTML="<strong>密钥缺失</strong><small>未破译数据</small>";
@@ -464,7 +520,7 @@ function showMapSelection(mainline) {
     button.style.setProperty("--tint",item.tint);
     button.innerHTML = `<small>${item.area} · ${item.bends.length} 弯 · ${(item.length/1000).toFixed(1)} km</small><strong>${item.name}</strong><span>${mainline && best[i] ? "最佳 " + time(best[i]) + "　↗" : "开始比赛　↗"}</span>`;
     button.onclick = () => {
-      if(mainline && i===0 && !developerMode) startStory();
+      if(mainline) launchMainline(i,button);
       else start(i,null,null,!mainline && selectableMaps.includes(i));
     };
     button.onpointerenter = () => { track = item; };
@@ -516,6 +572,7 @@ const raceMapPool=[...selectableMaps,9,10];
 let raceDrawToken=0;
 
 function startRace(route) {
+  sound?.setMenuMusic?.(null);
   if(route?.length===3 && new Set(route).size===3 && route.every(index=>raceMapPool.includes(index))) {
     raceDrawToken++;
     el("race-draw").hidden=true;
@@ -574,7 +631,7 @@ function advanceRaceOpponents(dt) {
     const finalLeg=opponent.stage===race.route.length-1;
     const finalStretch=finalLeg ? clamp(opponent.s/goal,0,1) : 0;
     const target=Math.min(limit,opponent.speed);
-    const pace=target*(finalLeg ? mix(.72,.45,smoothMemory(finalStretch/.63)) : .79);
+    const pace=target*run.speedScale*(finalLeg ? mix(.72,.45,smoothMemory(finalStretch/.63)) : .79);
     opponent.pace=mix(opponent.pace,pace,1-Math.exp(-1.7*dt));
     const distance=opponent.pace*dt;
     if(finalLeg) {
@@ -662,13 +719,13 @@ function stepFortressCore(previousS,dt=1/120) {
     car.offset=mix(car.offset,26,1-Math.exp(-2.1*dt));
     car.s=clamp(run.s+car.offset,0,track.length+22);
     if(car.offset>5) car.lane=mix(car.lane,run.lateral,1-Math.exp(-4*dt));
-    if(car.offset>17 && (run.autopilot || run.assistDriving)) fireCoreMissile();
+    if(car.offset>17 && (run.autopilot || run.assistDriving || run.speedScale>1)) fireCoreMissile();
     if(core.shot && run.elapsed-core.shot.start>=.27) {
       shatterCoreObject(car,"traffic");
       core.blocker=core.shot=null;
       core.nextBlocker=Math.max(core.nextBlocker,run.elapsed+2);
     } else if(!core.shot && car.offset>5 && car.offset<26) {
-      run.speed=Math.min(run.speed,26);
+      run.speed=Math.min(run.speed,26*run.speedScale);
     }
   }
   for(const pillar of core.pillars) {
@@ -732,6 +789,7 @@ function drawFortressCore(distance) {
 }
 
 function start(index,competition=null,portal=null,freeRace=false) {
+  sound?.setMenuMusic?.(null);
   sound?.unlock();
   window.dreamMusic?.rewind?.();
   if(!portal) sound?.resetCourseMusic();
@@ -741,6 +799,7 @@ function start(index,competition=null,portal=null,freeRace=false) {
   run.competition=competition;
   run.freeRace=freeRace;
   run.assistDriving=assistDriving;
+  run.speedScale=turboMode ? 2 : 1;
   run.confirmedBend=null;
   run.core=index===5 && !competition && !freeRace ? makeFortressCore() : null;
   el("eyebrow").textContent=competition ? "竞速模式" : freeRace ? "自由竞速" : "主线模式";
@@ -750,7 +809,7 @@ function start(index,competition=null,portal=null,freeRace=false) {
     if(portal) {
       run.transition=portal;
       run.countdown=0;
-      run.speed=52;
+      run.speed=52*run.speedScale;
       run.titleTime=3;
     }
   } else if(!freeRace) jumpToFinalStretch();
@@ -807,7 +866,7 @@ function finish() {
     const stage=careerOrder.indexOf(previous.index);
     if(stage===mainlineUnlocked && stage<careerOrder.length-1) saveMainlineProgress(stage+1);
   }
-  if(!developerMode) {
+  if(!developerMode && run.speedScale===1) {
     best[previous.index] = Math.min(best[previous.index] || Infinity,result);
     try { localStorage.setItem("apex-circuit-dream-v1",JSON.stringify({...saved,rebalancedBest:best,clockDreamBest:best[7],memoryDreamBest,longDreamBest,shortDreamBest,previousSpaceBest,legacyBest})); } catch {}
   }
@@ -852,7 +911,7 @@ function finish() {
     run.uAssist=run.uEntry=null;
     run.curbSide=0;
     run.heading=run.velocityHeading=run.cameraHeading=point(run.s).h;
-    run.speed=Math.min(run.speed,60);
+    run.speed=Math.min(run.speed,60*run.speedScale);
     run.previous=null;
     run.driftArmed=run.driftGrace=0;
     if(occurred.kind==="fortressExit") {
@@ -997,8 +1056,8 @@ const memoryMusicTime=82;
 
 function cruiseStep(dt) {
   if(!run.cruise) {
-    const duration=Math.max(1, dreamFinishTime-(run.elapsed-dt));
-    const ramp=Math.min(2,duration/3);
+    const duration=Math.max(1, dreamFinishTime/run.speedScale-(run.elapsed-dt));
+    const ramp=Math.min(2/run.speedScale,duration/3);
     const remaining=track.length-run.s;
     const initial=Math.min(run.speed,remaining/duration);
     const speed=(remaining-initial*ramp/2)/(duration-ramp/2);
@@ -1028,10 +1087,11 @@ function drive(dt) {
   run.elapsed += dt;
   noticeTime -= dt;
   run.impact *= Math.exp(-8*dt);
+  const turbo=run.speedScale>1;
   const guided=run.assistDriving && !run.autopilot;
-  const nextBend=guided ? track.bends.find(bend=>bend.end>run.s) : null;
+  const nextBend=guided || turbo ? track.bends.find(bend=>bend.end>run.s) : null;
   const bendConfirmed=nextBend && run.confirmedBend===nextBend;
-  const guidedDrift=Boolean(bendConfirmed && nextBend.drift && run.s>=nextBend.start-9 && !run.airborne);
+  const guidedDrift=Boolean((bendConfirmed || turbo && !guided && nextBend) && nextBend.drift && run.s>=nextBend.start-9 && !run.airborne);
   const steer = run.autopilot || guided ? 0 : Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
   if(run.driftArmed>0 && steer && run.speed>8 && !run.airborne) {
     run.driftGrace=driftWindow;
@@ -1046,13 +1106,13 @@ function drive(dt) {
   run.steering = mix(run.steering,steer,1-Math.exp(-mix(steer ? 32 : 39,17,run.driftBlend)*dt));
 
 
-  const topSpeed = mix(108,79,run.driftBlend);
+  const topSpeed = mix(108,79,run.driftBlend)*run.speedScale;
   const grade = point(run.s+1).y-point(run.s).y;
   const slopeForce = run.airborne ? 0 : -8.5*grade*Math.cos(angleDelta(point(run.s).h,run.heading));
-  const launch = 68*(1-clamp(run.speed/54,0,1))**1.25;
+  const launch = 68*(1-clamp(run.speed/(54*run.speedScale),0,1))**1.25;
   const engine = 34*(1-run.speed/topSpeed)+launch;
   const acceleration = run.airborne ? 0 : (braking ? -61 : engine)+slopeForce;
-  run.speed = clamp(run.speed+acceleration*dt,0,track.index===errorWorld ? errorSpeedLimit : topSpeedLimit);
+  run.speed = clamp(run.speed+acceleration*dt*run.speedScale,0,(track.index===errorWorld ? errorSpeedLimit : topSpeedLimit)*run.speedScale);
   const stopAt=nextBend && !bendConfirmed ? Math.max(0,nextBend.start-8) : Infinity;
   if(guided && stopAt<Infinity) run.speed=Math.min(run.speed,Math.sqrt(115*Math.max(0,stopAt-run.s)));
   const highSpeed = clamp(run.speed/75,0,1);
@@ -1111,14 +1171,15 @@ function drive(dt) {
     const laneScale=clamp(1-run.lateral*curvature,.62,1.45);
     nextS=mix(nextS,run.s+travel/laneScale,assistStrength);
   }
+  if(turbo && !guided) nextS=Math.min(drivingLimit,run.s+travel);
   if(guided) nextS=Math.min(drivingLimit,Math.max(run.s,stopAt),run.s+run.speed*dt);
   if(run.autopilot) nextS=track.index===7 && !run.competition && !run.freeRace && !developerMode ? cruiseStep(dt) : Math.min(drivingLimit,run.s+run.speed*dt);
   if(track.index===7 && !run.competition && !run.freeRace && !developerMode) nextS=Math.min(nextS,track.length-1);
   if(track.index===errorWorld && !developerMode) {
-    nextS=Math.min(nextS,run.s+errorSpeedLimit*dt);
+    nextS=Math.min(nextS,run.s+errorSpeedLimit*run.speedScale*dt);
 
   }
-  if(track.index===1 || track.index===5) nextS=Math.min(nextS,run.s+topSpeedLimit*dt,track.length);
+  if(track.index===1 || track.index===5) nextS=Math.min(nextS,run.s+topSpeedLimit*run.speedScale*dt,track.length);
   const center = point(nextS);
   let offset = (x-center.x)*Math.cos(center.h)-(z-center.z)*Math.sin(center.h);
   if(assisted) {
@@ -1140,17 +1201,25 @@ function drive(dt) {
     if(entered) run.uEntry={bend:entered,offset:mix(run.lateral,offset,(entered.start-run.s)/(nextS-run.s))};
     else if(run.uEntry && (nextS<run.uEntry.bend.start || nextS>=run.uEntry.bend.end)) run.uEntry=null;
   }
-  if(run.autopilot || guided) {
-    const pillar=run.core?.pillars.find(p=>!p.broken && p.s>=run.s-3 && p.s-run.s<100);
-    offset=mix(run.lateral,pillar?.lane ?? 0,1-Math.exp(-5*dt));
+  if(run.autopilot || guided || turbo) {
+    const pillar=run.core?.pillars.find(p=>!p.broken && p.s>=run.s-3 && p.s-run.s<(turbo ? 165 : 100));
+    let targetLane=pillar?.lane ?? 0;
+    if(turbo && !pillar) {
+      targetLane=steer*4.2;
+      const obstacle=run.competition?.opponents.find(driver=>driver.stage===run.competition.stage &&
+        driver.s>=run.s-7 && driver.s-run.s<55 && Math.abs(driver.lane-targetLane)<3.2);
+      if(obstacle) targetLane=obstacle.lane<=0 ? 4.2 : -4.2;
+    }
+    offset=mix(run.lateral,targetLane,1-Math.exp(-(turbo ? 9 : 5)*dt));
     const driftYaw=guidedDrift ? nextBend.direction*.26*run.driftBlend : 0;
     run.heading+=angleDelta(run.heading,center.h+driftYaw)*(1-Math.exp(-10*dt));
     run.velocityHeading=center.h;
-    if(guided) run.drift=guidedDrift && run.speed>9 && run.driftBlend>.2;
+    if(guided || turbo && !run.autopilot) run.drift=guidedDrift && run.speed>9 && run.driftBlend>.2;
   }
   const side = Math.sign(offset);
   const relativeMotion = angleDelta(center.h,run.velocityHeading);
   const contact = roadContact(nextS,run.heading,run.pitch);
+  if(turbo) offset=clamp(offset,-contact.edge*.72,contact.edge*.72);
   const scraping = Math.abs(offset)>contact.edge;
   const outward = Math.sin(relativeMotion)*side>0;
   if(scraping) {
@@ -1908,7 +1977,7 @@ function advanceMemory(dt) {
   const music=window.dreamMusic;
   const position=music?.position() ?? null;
   if(!run.memory) {
-    if((position ?? run.elapsed)<memoryMusicTime) return;
+    if((position ?? run.elapsed*run.speedScale)<memoryMusicTime) return;
     const duration=music?.duration?.();
     const rate=duration>memoryMusicTime ? (duration-memoryMusicTime)/memoryDuration : 1;
     run.memory={elapsed:0,rate,usesRecording:duration>memoryMusicTime,start:run.s};
@@ -1919,14 +1988,14 @@ function advanceMemory(dt) {
   const memory=run.memory;
   const synced=memory.usesRecording && position!==null;
   memory.elapsed=clamp(
-    synced ? Math.max(memory.elapsed,(position-memoryMusicTime)/memory.rate) : memory.elapsed+dt,
+    synced ? Math.max(memory.elapsed,(position-memoryMusicTime)/memory.rate) : memory.elapsed+dt*run.speedScale,
     0,memoryDuration
   );
-  run.elapsed=memoryMusicTime+memory.elapsed;
+  run.elapsed=(memoryMusicTime+memory.elapsed)/run.speedScale;
   run.memoryCue=Math.min(3.6,memory.elapsed);
   run.s=mix(memory.start,track.length,memory.elapsed/memoryDuration);
   if(memory.elapsed>=memoryDuration-1e-5) {
-    run.elapsed=dreamFinishTime;
+    run.elapsed=dreamFinishTime/run.speedScale;
     run.s=track.length;
     const road=point(run.s);
     run.height=road.y;
@@ -1952,7 +2021,7 @@ function memoryView() {
   const next=course.points[sample+1];
   const slope=Math.atan2(next.y-road.y,1);
   const heading=mix(road.h,next.h,s-sample);
-  const speed=(end-start)/(route ? memoryClipDuration : memoryReturnDuration);
+  const speed=(end-start)*run.speedScale/(route ? memoryClipDuration : memoryReturnDuration);
   const entry=smoothMemory(1-progress*(route ? 17 : 3.5));
   const exit=route ? smoothMemory((progress-.94)/.06) : 0;
   return {course,s,speed,veil:Math.max(entry,exit),pose:{
@@ -2013,30 +2082,38 @@ function paintAurora() {
   }
 }
 
+const fortressStars=Array.from({length:152},(_,i)=>({
+  longitude:hash(i+113)%1,
+  height:.018+(hash(i+59)%1)*.52,
+  phase:i*2.1,
+  size:i%17===0 ? 1.45 : .54+(hash(i+81)%1)*.74,
+  color:i%3===0 ? "#ffdaef" : "#d6ecff"
+}));
+
 function paintFortressSky(heading,curtainOffset=0,opacity=1,drawSky=true) {
   ctx.save();
   ctx.globalAlpha=opacity;
-  const sky=ctx.createLinearGradient(0,0,width*.28,height);
-  sky.addColorStop(0,"#08132e");
-  sky.addColorStop(.29,"#1b3560");
-  sky.addColorStop(.56,"#485b91");
-  sky.addColorStop(.81,"#a678ab");
-  sky.addColorStop(1,"#e8b4d3");
   if(drawSky) {
+    const sky=ctx.createLinearGradient(0,0,width*.28,height);
+    sky.addColorStop(0,"#08132e");
+    sky.addColorStop(.29,"#1b3560");
+    sky.addColorStop(.56,"#485b91");
+    sky.addColorStop(.81,"#a678ab");
+    sky.addColorStop(1,"#e8b4d3");
     ctx.fillStyle=sky;
     ctx.fillRect(0,0,width,height);
   }
 
   const turn=heading/(Math.PI*2);
-  for(let i=0;i<152;i++) {
-    const longitude=hash(i+113)%1-turn;
+  for(const star of fortressStars) {
+    const longitude=star.longitude-turn;
     const x=((longitude%1+1)%1)*width*1.8-width*.4;
-    const y=(.018+(hash(i+59)%1)*.52)*height;
-    const light=.45+.3*Math.sin(sceneTime*.65+i*2.1);
-    const size=i%17===0 ? 1.45 : .54+(hash(i+81)%1)*.74;
+    if(x>=width || x+star.size<=0) continue;
+    const y=star.height*height;
+    const light=.45+.3*Math.sin(sceneTime*.65+star.phase);
     ctx.globalAlpha=opacity*light*(1-.78*y/height);
-    ctx.fillStyle=i%3===0 ? "#ffdaef" : "#d6ecff";
-    ctx.fillRect(x,y,size,size);
+    ctx.fillStyle=star.color;
+    ctx.fillRect(x,y,star.size,star.size);
   }
   ctx.globalAlpha=1;
   ctx.globalCompositeOperation="screen";
@@ -3685,13 +3762,13 @@ function advanceRival(dt) {
   const gap=run.s-rival.s;
   const targetGap=mix(95,7,finishRush);
   const pace=clamp(run.speed-18+(gap-targetGap)*mix(.62,2.3,finishRush)+finishRush*18,0,
-    mix(topSpeedLimit,topSpeedLimit+95,Math.sqrt(finishRush)));
+    mix(topSpeedLimit,topSpeedLimit+95,Math.sqrt(finishRush))*run.speedScale);
   rival.speed=mix(rival.speed,pace,1-Math.exp(-5*dt));
   rival.lane=mix(rival.lane,5.5+Math.sin(rival.s*.007)*1.8,1-Math.exp(-2*dt));
 
   const passingLimit=Math.max(0,run.s-mix(4.8,6,finishRush));
   const next=Math.min(passingLimit,rival.s+rival.speed*dt);
-  const touching=Math.abs(rival.s-run.s)<4.4 && Math.abs(rival.lane-run.lateral)<2.05 && !run.airborne;
+  const touching=run.speedScale===1 && Math.abs(rival.s-run.s)<4.4 && Math.abs(rival.lane-run.lateral)<2.05 && !run.airborne;
   if(touching && !rival.contact) {
     run.speed*=.96;
     run.impact=Math.max(run.impact,.22);
@@ -4733,7 +4810,7 @@ function updateHud() {
 }
 
 window.addEventListener("keydown",event=>{
-  if(poemEnding) return;
+  if(poemEnding || mainlineLoading) return;
   if(state==="story") {
     if(event.code==="Space") {
       event.preventDefault();

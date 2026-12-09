@@ -3,6 +3,19 @@
 const raceSound = (() => {
   const Audio = window.AudioContext || window.webkitAudioContext;
   let context, master, effects, piano, ambience, noise, engine, road, tires, maps, waves, windmill, deepCurrent, sand, breeze;
+  const mainlineSelect=new window.Audio("mainline-select.mp3");
+  mainlineSelect.volume=.7;
+  const mainlineMusic=new window.Audio("mainline-menu.wav");
+  mainlineMusic.loop=true;
+  mainlineMusic.volume=.36;
+  mainlineMusic.preload="none";
+  const homeMusic=new window.Audio("home-menu.wav");
+  homeMusic.loop=true;
+  homeMusic.volume=.36;
+  homeMusic.preload="none";
+  let menuMusic=null;
+  let waitingForMainlineMusic=false;
+  mainlineSelect.addEventListener("ended",finishMainlineSelect);
   const courseMusic=[
     {index:4,media:new window.Audio("space-music.mp3"),volume:.50,loop:true,playing:false},
     {index:2,media:new window.Audio("deep-sea-music.mp3"),volume:.50,loop:true,playing:false},
@@ -183,9 +196,9 @@ const raceSound = (() => {
       burst(1350,145,2.8,.43,"lowpass");
       sweep(138,34,3.2,.22,"triangle");
     } else if(event==="storyShockwave") {
-      burst(2650,460,.33,.28,"bandpass",master);
-      burst(540,68,1.7,.48,"lowpass",master);
-      sweep(92,32,1.45,.24,"triangle",master);
+      burst(2650,460,.33,.28*amount,"bandpass",master);
+      burst(540,68,1.7,.48*amount,"lowpass",master);
+      sweep(92,32,1.45,.24*amount,"triangle",master);
     } else if(event==="storyKeystroke") {
       const pitch=1550+Math.random()*650;
       burst(pitch,690,.038,.14,"bandpass",master);
@@ -304,6 +317,7 @@ const raceSound = (() => {
     for(const soundtrack of courseMusic) {
       const {index,media,volume}=soundtrack;
       const active=soundtrackIndex===index && state!=="menu";
+      if(index===8 && media.playbackRate!==run.speedScale) media.playbackRate=run.speedScale;
       const wanted=active && racing && run.countdown<=0 && !leaving && !outgoing;
       media.muted=muted;
       if(state==="pause") continue;
@@ -322,7 +336,7 @@ const raceSound = (() => {
     const dreamGain=state==="victory" ? Math.max(0,((run.victoryTime ?? 3)-1.55)/1.45) :
       Math.min(1,run.elapsed/1.1);
     const dreamPlaying=inDream && !outgoing && !leaving && run.countdown<=0 && (racing || state==="victory" && dreamGain>0);
-    const custom=window.dreamMusic?.update(dreamPlaying,muted,inDream,run.memory?.rate ?? 1,dreamGain);
+    const custom=window.dreamMusic?.update(dreamPlaying,muted,inDream,(run.memory?.rate ?? 1)*run.speedScale,dreamGain);
     if(!context || context.state!=="running") return;
     const now=context.currentTime;
     if(now-lastUpdate<.032) return;
@@ -402,6 +416,12 @@ const raceSound = (() => {
 
   control.onclick=()=>{
     muted=!muted;
+    mainlineSelect.muted=muted;
+    if(muted) {
+      menuMusic?.pause();
+      musicPrompt.hidden=true;
+    }
+    else resumeMenuMusic();
     label();
     try { localStorage.setItem("apex-dream-muted",String(muted)); } catch {}
     if(!muted) {
@@ -413,5 +433,52 @@ const raceSound = (() => {
     if(context) set(master.gain,muted ? 0 : .71);
   };
   if(!Audio) control.hidden=true;
-  return {unlock,update,play,pauseCourseMusic,resetCourseMusic,errorClock};
+  function finishMainlineSelect() {
+    waitingForMainlineMusic=false;
+    resumeMenuMusic();
+  }
+
+  function playMainlineSelect() {
+    if(muted) return;
+    waitingForMainlineMusic=true;
+    mainlineSelect.currentTime=0;
+    mainlineSelect.play().catch(finishMainlineSelect);
+  }
+
+  function resumeMenuMusic() {
+    if(menuMusic===mainlineMusic && waitingForMainlineMusic) return;
+    if(muted || !menuMusic?.paused) return;
+    const track=menuMusic;
+    track.play().then(()=>{
+      if(track===menuMusic) musicPrompt.hidden=true;
+    }).catch(error=>{
+      if(track===homeMusic && track===menuMusic && !muted && error.name==="NotAllowedError") {
+        musicPrompt.hidden=false;
+      }
+    });
+  }
+
+  const musicPrompt=document.getElementById("home-music-start");
+  musicPrompt.onclick=resumeMenuMusic;
+
+  function setMenuMusic(screen) {
+    const next=screen==="mainline" ? mainlineMusic : screen==="home" ? homeMusic : null;
+    if(next!==mainlineMusic && waitingForMainlineMusic) {
+      waitingForMainlineMusic=false;
+      mainlineSelect.pause();
+    }
+    if(menuMusic===next) return;
+    if(menuMusic) {
+      menuMusic.pause();
+      menuMusic.currentTime=0;
+    }
+    musicPrompt.hidden=true;
+    menuMusic=next;
+    resumeMenuMusic();
+  }
+
+  // Browsers can defer audible playback until the first interaction.
+  window.addEventListener("click",resumeMenuMusic);
+  window.addEventListener("keydown",resumeMenuMusic);
+  return {unlock,update,play,pauseCourseMusic,resetCourseMusic,errorClock,playMainlineSelect,setMenuMusic};
 })();

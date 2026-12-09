@@ -140,6 +140,16 @@ function createDepthRenderer() {
   const composite=new T.Scene();
   const screen=new T.OrthographicCamera(-1,1,1,-1,0,2);
   screen.position.z=1;
+  const bloomSamples=Array.from({length:12},(_,i)=>{
+    const angle=Math.fround(i*Math.fround(2.399963));
+    const x=Math.fround(Math.cos(angle)).toFixed(9);
+    const y=Math.fround(Math.sin(angle)).toFixed(9);
+    const near=(4+i*.55).toFixed(2);
+    const far=(13+i*1.5).toFixed(2);
+    return `bloomOffset=vec2(${x},${y})*pixel;
+      bloom+=highlight(uv+bloomOffset*${near})*.7;
+      bloom+=highlight(uv+bloomOffset*${far})*.3;`;
+  }).join("\n");
   const post=new T.ShaderMaterial({
     uniforms:{
       frame:{value:frameTarget.texture},vehicleFrame:{value:frameTarget.texture},protectVehicle:{value:false},pixel:{value:new T.Vector2()},glow:{value:.30},heartbeat:{value:0},distortionTime:{value:0},
@@ -182,13 +192,8 @@ function createDepthRenderer() {
         vec4 neighbors=edgeX>edgeY ? horizontal : vertical;
         base=mix(base,neighbors,smoothstep(.08,.40,max(edgeX,edgeY))*.32);
         vec3 bloom=vec3(0.);
-        for(int i=0;i<12;i++) {
-          float angle=float(i)*2.399963;
-          vec2 direction=vec2(cos(angle),sin(angle));
-          vec2 distance=direction*pixel;
-          bloom+=highlight(uv+distance*(4.+float(i)*.55))*.7;
-          bloom+=highlight(uv+distance*(13.+float(i)*1.5))*.3;
-        }
+        vec2 bloomOffset;
+        ${bloomSamples}
         bloom*=glow/12.;
         if(protectVehicle) {
           vec4 car=texture2D(vehicleFrame,screenUv);
@@ -415,6 +420,8 @@ function createDepthRenderer() {
     [[.94,1.01,1.12],[1.09,1.02,.97],.27],[[1.03,1.01,1.09],[1.12,1.03,.94],.24]
   ];
 
+  const sunDirection=new T.Vector3();
+
   return {
     setVehicleVisible(visible) { vehicle.visible=visible; },
     vehicle(origin,right,up,back) {
@@ -487,7 +494,7 @@ function createDepthRenderer() {
       ambient.intensity=errorWorld ? fill : fill+lighting[2]*.075;
       ambient.groundColor.set(errorWorld ? 0x82798b : 0x9990a8);
       rim.intensity=errorWorld ? .48 : .57;
-      const direction=new T.Vector3(lightDirection.x,lightDirection.y,-lightDirection.z).normalize();
+      const direction=sunDirection.set(lightDirection.x,lightDirection.y,-lightDirection.z).normalize();
       sun.target.position.set(0,-3,-51);
       sun.position.copy(sun.target.position).addScaledVector(direction,137);
       for(const batch of batches.values()) submit(batch);
