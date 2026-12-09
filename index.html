@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>极限弯道 · 绮梦版 | 主线模式</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<canvas id="scene" aria-label="3D 赛车赛道"></canvas>
+<header><strong>极限弯道 · 绮梦版</strong><span>APEX CIRCUIT</span></header>
+<button id="sound" type="button" aria-label="游戏声音" aria-pressed="true">声音开</button>
+<main id="menu">
+<div class="intro"><p class="accent">主线竞速</p><h1>主线模式</h1><p>穿越城市、原野、深海、冰川、航天基地、千星城、错误世界、穹顶圣城与梦境。任选一张地图开始计时赛。</p></div>
+<button id="race-mode" class="card" style="--tint:#34396b" type="button"><strong>竞速模式</strong><span>单机 · 随机三张地图 · 6 名 AI 对手</span></button>
+<div id="tracks"></div>
+<div class="music-picker">
+<button id="developer-mode" type="button" aria-pressed="false">开发者模式 · ⌘Q</button>
+<label for="dream-recording">导入梦境配乐</label>
+<input id="dream-recording" type="file" accept="video/*,audio/*,.mov,.mp4,.webm">
+<button id="dream-reset" type="button" hidden>恢复《卡农》</button>
+<span id="dream-music-status" role="status">选择含音乐的录屏</span>
+</div>
+<div class="controls"><span><kbd>A</kbd> <kbd>D</kbd> 转向</span><span>点按 <kbd>W</kbd> · <kbd>A</kbd> <kbd>D</kbd> 控制漂移</span><span><kbd>S</kbd> 刹车 · 自动油门</span></div>
+</main>
+<section id="race-draw" hidden aria-label="随机抽取赛道">
+  <div class="panel">
+    <h2>竞速模式 · 抽取赛道</h2>
+    <div class="race-reels">
+      <div id="race-reel-0"></div><div id="race-reel-1"></div><div id="race-reel-2"></div>
+    </div>
+    <button id="race-draw-cancel" type="button">取消</button>
+  </div>
+</section>
+<section id="hud" hidden>
+<div class="top"><div><strong id="track"></strong><div id="timer"></div></div><canvas id="map" width="152" height="112" aria-label="赛道小地图"></canvas></div>
+<div id="turn"></div><div id="notice" role="status"></div>
+<div class="bottom"><div><strong id="speed">0</strong> <small id="speed-unit">km/h</small><div id="drift"></div></div><div class="progress"><div id="distance"></div><progress id="progress"></progress></div><small id="hud-controls">E 自动驾驶 · S 刹车 · R 重开 · Esc 暂停</small></div>
+</section>
+<div id="finale-caption" role="status" hidden></div>
+<section id="overlay" hidden><div class="panel"><p class="accent" id="eyebrow">主线模式</p><h2 id="result"></h2><p id="detail"></p><div id="actions"></div></div></section>
+<script src="vendor/three.min.js"></script>
+<script src="renderer.js"></script>
+<script src="dream-music.js"></script>
+<script src="sound.js"></script>
+<script src="game.js"></script>
+</body></html>
