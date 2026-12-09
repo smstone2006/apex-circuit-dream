@@ -255,6 +255,29 @@ function createDepthRenderer() {
     return map;
   }
 
+  function facadeTexture() {
+    const tile=document.createElement("canvas");
+    tile.width=tile.height=128;
+    const paint=tile.getContext("2d");
+    paint.fillStyle="#637498";
+    paint.fillRect(0,0,128,128);
+    for(let row=0;row<8;row++) for(let column=0;column<8;column++) {
+      const x=column*16,y=row*16;
+      const lit=(row*13+column*7+row*column)%11<4;
+      paint.fillStyle=lit ? "#e3e2f7" : "#293857";
+      paint.fillRect(x+2,y+3,12,11);
+      paint.fillStyle=lit ? "#fbf1dc" : "#53658a";
+      paint.fillRect(x+3,y+4,10,2);
+      paint.fillStyle="#344462";
+      paint.fillRect(x+8,y+3,1,11);
+    }
+    const map=new T.CanvasTexture(tile);
+    map.colorSpace=T.SRGBColorSpace;
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+    return map;
+  }
+
   function roadRoughness() {
     const tile=document.createElement("canvas");
     tile.width=tile.height=128;
@@ -273,6 +296,7 @@ function createDepthRenderer() {
   }
   const asphaltRoughness=roadRoughness();
   const textures=Object.fromEntries(["asphalt","stone","terrain","metal"].map(kind=>[kind,texture(kind)]));
+  textures.facade=facadeTexture();
   const batches=new Map();
   const palette=new Map();
   function rgba(hex) {
@@ -287,7 +311,8 @@ function createDepthRenderer() {
     const key=transparent ? "transparent" : kind;
     if(batches.has(key)) return batches.get(key);
     const map=textures[kind]||null;
-    const material=transparent || kind==="light"
+    const unlit=transparent || kind==="light";
+    const material=unlit
       ? new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent,depthWrite:!transparent})
       : new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,map,
         roughnessMap:kind==="asphalt" ? asphaltRoughness : null,
@@ -307,28 +332,37 @@ function createDepthRenderer() {
     mesh.castShadow=!transparent && (kind==="stone" || kind==="metal");
     mesh.receiveShadow=!transparent && kind!=="light";
     scene.add(mesh);
-    const batch={geometry,positions:[],colors:[],uv:[],smoothNormals:[],capacity:0};
+    const batch={geometry,unlit,positions:[],colors:[],uv:[],smoothNormals:[],capacity:0};
     batches.set(key,batch);
     return batch;
   }
+
+  const unlitAttributes=[["position",3],["color",4]];
+  const litAttributes=[...unlitAttributes,["uv",2],["normal",3]];
+  const uploadAttributes=[...unlitAttributes,["uv",2]];
 
   function submit(batch) {
     const count=batch.positions.length/3;
     if(count>batch.capacity) {
       batch.geometry.dispose();
       batch.capacity=2**Math.ceil(Math.log2(count));
-      for(const [name,size] of [["position",3],["color",4],["uv",2],["normal",3]]) {
+      for(const [name,size] of (batch.unlit ? unlitAttributes : litAttributes)) {
         batch.geometry.setAttribute(name,new T.BufferAttribute(new Float32Array(batch.capacity*size),size).setUsage(T.DynamicDrawUsage));
       }
     }
     batch.geometry.setDrawRange(0,count);
     if(!count) return;
-    for(const [name,values] of [["position",batch.positions],["color",batch.colors],["uv",batch.uv]]) {
+    for(const [name] of (batch.unlit ? unlitAttributes : uploadAttributes)) {
+      const values=name==="position" ? batch.positions : name==="color" ? batch.colors : batch.uv;
       const attribute=batch.geometry.attributes[name];
       attribute.array.set(values);
       attribute.updateRange.offset=0;
       attribute.updateRange.count=values.length;
       attribute.needsUpdate=true;
+    }
+    if(batch.unlit) {
+      batch.positions.length=batch.colors.length=0;
+      return;
     }
     const normal=batch.geometry.attributes.normal;
     const position=batch.positions;
@@ -361,6 +395,26 @@ function createDepthRenderer() {
     model.matrixWorldNeedsUpdate=true;
   }
 
+  const courseLighting=[
+    [0xb7c7e0,0xffd6ac,1.98],[0xd1dced,0xffebd0,2.37],
+    [0x85b7bb,0xacdfdd,1.27],[0xc9bcc6,0xffd5ad,2.55],
+    [0xaeb8db,0xf4edfb,2.63],[0xc0cddd,0xffecd4,2.18],
+    [0xcabfce,0xffdebb,2.14],[0xaab4dc,0xe4cfea,1.21],[0xa27a8a,0xff3e54,1.32],
+    [0x879eca,0xc2a7c2,.83],[0xd4c6bf,0xffdda6,2.12]
+  ];
+  const grades=[
+    [[.94,1.00,1.13],[1.09,1.01,.96],.28],
+    [[.95,1.05,1.10],[1.06,1.03,.94],.22],
+    [[.91,1.09,1.15],[.96,1.10,1.13],.19],
+    [[1.02,.97,1.11],[1.11,1.02,.92],.23],
+    [[.99,.98,1.16],[1.02,1.06,1.13],.28],
+    [[.97,1.04,1.15],[1.08,1.04,1.01],.27],
+    [[1.02,.99,1.11],[1.10,1.02,.96],.24],
+    [[1.05,1.00,1.17],[1.12,1.01,1.08],.36],
+    [[1.14,.78,.82],[1.20,.86,.86],.20],
+    [[.94,1.01,1.12],[1.09,1.02,.97],.27],[[1.03,1.01,1.09],[1.12,1.03,.94],.24]
+  ];
+
   return {
     setVehicleVisible(visible) { vehicle.visible=visible; },
     vehicle(origin,right,up,back) {
@@ -385,10 +439,18 @@ function createDepthRenderer() {
       const [r,g,b,a]=rgba(shade);
       const alpha=a*opacity;
       const batch=batchFor(kind,alpha<1);
+      if(batch.unlit) {
+        for(let i=1;i<projected.length-1;i++) {
+          const first=projected[0], middle=projected[i], last=projected[i+1];
+          batch.positions.push(first.x,first.y,-first.z,middle.x,middle.y,-middle.z,last.x,last.y,-last.z);
+          batch.colors.push(r,g,b,alpha,r,g,b,alpha,r,g,b,alpha);
+        }
+        return;
+      }
       const dx=world[1].x-world[0].x, dz=world[1].z-world[0].z;
       const vertical=Math.abs(world[2].y-world[0].y)>Math.hypot(world[2].x-world[0].x,world[2].z-world[0].z)*.58;
       const useWorldZ=vertical && Math.abs(dx)<Math.abs(dz);
-      const tileSize=kind==="asphalt" ? 4.3 : kind==="terrain" ? 12 : 5.2;
+      const tileSize=kind==="asphalt" ? 4.3 : kind==="terrain" ? 12 : kind==="facade" ? 38.4 : 5.2;
       for(let i=1;i<projected.length-1;i++) {
         for(const index of [0,i,i+1]) {
           const p=projected[index], v=world[index];
@@ -416,13 +478,7 @@ function createDepthRenderer() {
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       scene.fog.color.set(theme.horizon);
       scene.fog.density=[.00079,.00074,.0018,.00084,.00050,.00060,.00083,.00093,.00122,.00073,.00081][theme.index];
-      const lighting=[
-        [0xb7c7e0,0xffd6ac,1.98],[0xd1dced,0xffebd0,2.37],
-        [0x85b7bb,0xacdfdd,1.27],[0xc9bcc6,0xffd5ad,2.55],
-        [0xaeb8db,0xf4edfb,2.63],[0xc0cddd,0xffecd4,2.18],
-        [0xcabfce,0xffdebb,2.14],[0xaab4dc,0xe4cfea,1.21],[0xa27a8a,0xff3e54,1.32],
-        [0x879eca,0xc2a7c2,.83],[0xd4c6bf,0xffdda6,2.12]
-      ][theme.index];
+      const lighting=courseLighting[theme.index];
       ambient.color.set(lighting[0]);
       sun.color.set(lighting[1]);
       const errorWorld=theme.index===8;
@@ -435,18 +491,6 @@ function createDepthRenderer() {
       sun.target.position.set(0,-3,-51);
       sun.position.copy(sun.target.position).addScaledVector(direction,137);
       for(const batch of batches.values()) submit(batch);
-      const grades=[
-        [[.94,1.00,1.13],[1.09,1.01,.96],.28],
-        [[.95,1.05,1.10],[1.06,1.03,.94],.22],
-        [[.91,1.09,1.15],[.96,1.10,1.13],.19],
-        [[1.02,.97,1.11],[1.11,1.02,.92],.23],
-        [[.99,.98,1.16],[1.02,1.06,1.13],.28],
-        [[.97,1.04,1.15],[1.08,1.04,1.01],.27],
-        [[1.02,.99,1.11],[1.10,1.02,.96],.24],
-        [[1.05,1.00,1.17],[1.12,1.01,1.08],.36],
-        [[1.14,.78,.82],[1.20,.86,.86],.20],
-        [[.94,1.01,1.12],[1.09,1.02,.97],.27],[[1.03,1.01,1.09],[1.12,1.03,.94],.24]
-      ];
       const current=grades[theme.index];
       const target=grades[theme.hazeTarget]||current;
       const blend=theme.hazeMix||0;
@@ -487,7 +531,7 @@ function createDepthRenderer() {
       renderer.setRenderTarget(null);
       renderer.render(composite,screen);
       context.drawImage(renderer.domElement,0,0,width,height);
-      document.body.dataset.renderer="three";
+      if(document.body.dataset.renderer!=="three") document.body.dataset.renderer="three";
     }
   };
 }

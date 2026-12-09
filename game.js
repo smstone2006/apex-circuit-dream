@@ -121,7 +121,7 @@ function makeTrack(theme, index, targetLength, preserveRoute=false) {
       distance++;
     }
   }
-  const target=targetLength ?? [18000,17120,12660,15850,15350,14600,13700,11627,7480,12670,12670][index];
+  const target=targetLength ?? [18000,17120,11900,15850,15350,14600,13700,11627,7480,12670,12670][index];
   const courseSegments=theme.route.map((segment,i)=>{
     if(preserveRoute || i%2===0) return segment;
     const angle=turns[Math.abs(segment)].angle;
@@ -238,19 +238,19 @@ function makeTrack(theme, index, targetLength, preserveRoute=false) {
     const a=points[distance], b=points[Math.min(distance+3,points.length-1)];
     const key=Math.floor(a.x/sceneryCellSize)+","+Math.floor(a.z/sceneryCellSize);
     if(!roadCells.has(key)) roadCells.set(key,[]);
-    roadCells.get(key).push({a,b,distance});
+    const dx=b.x-a.x, dz=b.z-a.z;
+    roadCells.get(key).push({a,dx,dz,lengthSquared:dx*dx+dz*dz,distance});
   }
   return {...theme,points,bends,features,halls,ascentStart,cloudClimb,length,route,bounds,index,roadCells,sceneryClearance:new Map()};
 }
 
 const tracks = themes.map((theme,index)=>makeTrack(theme,index));
-const memorySpaceTrack=makeTrack({...themes[4],route:[540,4,220,5,140,-4,370,2,305,-3,125,2,290,-5,190,4,340,-4,130,2,355,-3,245,4,345,5,180,-2,810]},4,13200,true);
 const memoryTracks=tracks.slice();
 memoryTracks[0]=makeTrack({...themes[0],route:[485,1,440,-1,480,1,510,-2,735]},0,8350,true);
 for(const index of [1,2,3,5,6,7]) memoryTracks[index]=makeTrack(themes[index],index,index===2 ? 7350 : undefined,true);
-memoryTracks[4]=memorySpaceTrack;
 const memoryCareerOrder=[0,1,2,3,6,4,5,7];
 const careerOrder=[0,1,2,3,6,4,errorWorld,5,7];
+const selectableMaps=careerOrder.filter(index=>index!==errorWorld && index!==7);
 const transitionRange=620;
 const arrivals=[
   {distance:105, side:-1, lift:10, caption:"驶出都会 · 风车与原野", light:"#e8dbb4"},
@@ -279,21 +279,194 @@ const legacyBest = saved.legacyBest || saved.best || [];
 let track = tracks[0], state = "menu", run, warning = "", notice = "", noticeTime = 0;
 let width, height, focal, camera, sceneTime = 0, cameraLean = 0;
 
+const storyPages=[
+  'Pale auroras tear open the sky as the "Aurora Sanctum Project" of the Dome Fortress is unleashed.',
+  'This steel stronghold hovering above the earth launches extreme ecological modification machinery under the guise of remaking the world.',
+  'Strange aurora energy sweeps across the city, poisoning the air, corroding the land, throwing day and night into chaos, and unraveling the environment.',
+  'Once thriving, the metropolis has turned into a desolate wasteland unfit for life.',
+  'The elite huddle safely inside the dome, enjoying a pure haven while turning the whole land into their test site, casting ordinary people aside.',
+  'Despair and blight blanket the world.',
+  'Countless souls are driven from their homes, struggling to survive amid the broken ruins.',
+  'But you are the racer standing against this ruin.',
+  'The roar of your engine is your cry of defiance; your spinning wheels, your blade of resistance.',
+  'The city holds no place for you now — to retreat is to perish.',
+  'You will pilot your ride through crumbling streets and barren badlands, racing onward straight to the forbidden heart of the Dome Fortress.',
+  'Break through every blockade, shatter the tyrannical ecological core, end the cruel Aurora Sanctum Project.',
+  'Break the cage with speed, and reclaim life for this wasted world!'
+];
+let opening=null;
+
+function startStory() {
+  sound?.unlock();
+  opening={elapsed:0,page:0,typed:0,lastKeystroke:-Infinity};
+  state="story";
+  track=tracks[0];
+  el("menu").hidden=true;
+  el("hud").hidden=true;
+  el("story").hidden=false;
+  el("story-text").textContent="";
+  el("story-hint").hidden=true;
+  el("story").focus();
+}
+
+function advanceStory() {
+  if(state!=="story" || opening.elapsed<5) return;
+  const line=storyPages[opening.page];
+  if(opening.typed<line.length) {
+    opening.typed=line.length;
+    el("story-text").textContent=line;
+    return;
+  }
+  opening.page++;
+  if(opening.page===storyPages.length) {
+    opening=null;
+    el("story").hidden=true;
+    start(0);
+    return;
+  }
+  opening.typed=0;
+  el("story-text").textContent="";
+}
+
+function drawStory(dt) {
+  const previousTime=opening.elapsed;
+  opening.elapsed+=dt;
+  sceneTime+=dt;
+  const seconds=opening.elapsed;
+  const scroll=Math.min(seconds,9);
+  camera={x:-72+scroll*6,y:188-scroll*2.8,z:-215+scroll*9,
+    sin:.14,cos:Math.sqrt(1-.14**2),pitchSin:-.06,pitchCos:Math.sqrt(1-.06**2),rollSin:0,rollCos:1};
+  focal=height*.87;
+  const sky=ctx.createLinearGradient(0,0,0,height);
+  sky.addColorStop(0,"#141b37");
+  sky.addColorStop(1,"#ab7184");
+  ctx.fillStyle=sky;
+  ctx.fillRect(0,0,width,height);
+  if(previousTime<3 && seconds>=3) sound?.play("storyShockwave");
+  const pulse=Math.max(0,seconds-3);
+  if(pulse>0) paintFortressSky(.14,.055,smoothMemory(pulse/2));
+  const citadel={x:245,y:235,z:870};
+  cloudKeep(1,citadel);
+  if(pulse>0 && pulse<2.8) {
+    const flash=ctx.createRadialGradient(width*.57,height*.37,0,width*.57,height*.37,height*.72);
+    flash.addColorStop(0,"#efffff");
+    flash.addColorStop(.28,"#99dfff80");
+    flash.addColorStop(1,"#a389ff00");
+    ctx.save();
+    ctx.globalAlpha=.72*Math.exp(-pulse*3.8);
+    ctx.fillStyle=flash;
+    ctx.fillRect(0,0,width,height);
+    ctx.restore();
+    for(const [delay,thickness,color,opacity] of [[0,22,"#f0ffff",.95],[.08,110,"#7cbfff",.44],[.29,36,"#dab0ff",.74]]) {
+      const age=pulse-delay;
+      if(age<=0 || age>=2.45) continue;
+      const radius=48+age*820;
+      const edge=(step,offset)=>{
+        const angle=step*Math.PI*2/72;
+        return {x:citadel.x+Math.cos(angle)*(radius+offset),y:citadel.y-63-age*43,
+          z:citadel.z+Math.sin(angle)*(radius+offset)};
+      };
+      for(let i=0;i<72;i++) {
+        polygon([edge(i,0),edge(i+1,0),edge(i+1,thickness),edge(i,thickness)],color,
+          opacity*(1-age/2.45),"light");
+      }
+    }
+  }
+  if(depthRenderer) {
+    depthRenderer.setVehicleVisible(false);
+    depthRenderer.draw(ctx,canvas.width,canvas.height,width,height,focal,track,{x:-.39,y:.72,z:.57});
+    depthRenderer.setVehicleVisible(true);
+  }
+  if(seconds>=5) {
+    const line=storyPages[opening.page];
+    const previousLength=Math.floor(opening.typed);
+    opening.typed=Math.min(line.length,opening.typed+dt*38);
+    const visibleLength=Math.floor(opening.typed);
+    if(visibleLength>previousLength) {
+      el("story-text").textContent=line.slice(0,visibleLength);
+      if(seconds-opening.lastKeystroke>=.045 && line.slice(previousLength,visibleLength).trim()) {
+        opening.lastKeystroke=seconds;
+        sound?.play("storyKeystroke");
+      }
+    }
+    el("story-hint").hidden=false;
+  }
+}
+
+el("story").onclick=advanceStory;
+el("story-start").onclick=()=>showMapSelection(true);
+el("map-selection-back").onclick=()=>showMapSelection(false);
+
 function showMenu() {
+  poemEnding?.audio.pause?.();
+  poemEnding=null;
+  el("ending").hidden=true;
+  el("ending-poem").hidden=false;
   raceDrawToken++;
+  el("story").hidden=true;
   el("race-draw").hidden=true;
   state = "menu";
   track = tracks[0];
   el("menu").hidden = false;
   el("hud").hidden = el("overlay").hidden = true;
   document.body.classList.remove("play");
-  el("tracks").replaceChildren(...careerOrder.map(i => {
+  showMapSelection(false);
+}
+
+let mainlineSelection=false;
+let mainlineUnlocked=0;
+try {
+  const progress=Number(localStorage.getItem("apex-mainline-progress"));
+  if(Number.isInteger(progress)) mainlineUnlocked=clamp(progress,0,careerOrder.length-1);
+} catch {}
+
+function saveMainlineProgress(unlocked) {
+  mainlineUnlocked=unlocked;
+  try { localStorage.setItem("apex-mainline-progress",String(unlocked)); } catch {}
+}
+
+el("mainline-reset").onclick=()=>{
+  saveMainlineProgress(0);
+  track=tracks[0];
+  showMapSelection(mainlineSelection);
+};
+let assistDriving=false;
+try { assistDriving=localStorage.getItem("apex-assist-driving")==="true"; } catch {}
+const drivingModeButton=el("driving-mode");
+function updateDrivingMode() {
+  drivingModeButton.textContent=assistDriving ? "驾驶方式 · 辅助驾驶" : "驾驶方式 · 原版";
+  drivingModeButton.ariaPressed=String(assistDriving);
+}
+drivingModeButton.onclick=()=>{
+  assistDriving=!assistDriving;
+  try { localStorage.setItem("apex-assist-driving",String(assistDriving)); } catch {}
+  updateDrivingMode();
+};
+updateDrivingMode();
+
+function showMapSelection(mainline) {
+  mainlineSelection=mainline;
+  el("menu").classList.toggle("mainline-selection",mainline);
+  el("tracks").classList.toggle("mainline-route",mainline);
+  el("map-selection-title").textContent=mainline ? "主线选关" : "自由竞速";
+  el("map-selection-back").hidden=!mainline;
+  el("tracks").replaceChildren(...(mainline || developerMode ? careerOrder : selectableMaps).map(i => {
     const item=tracks[i];
     const button = document.createElement("button");
     button.className = "card";
+    button.type = "button";
+    if(mainline && !developerMode && careerOrder.indexOf(i)>mainlineUnlocked) {
+      button.disabled=true;
+      button.classList.add("locked-stage");
+      button.innerHTML="<strong>密钥缺失</strong><small>未破译数据</small>";
+      return button;
+    }
     button.style.setProperty("--tint",item.tint);
-    button.innerHTML = `<small>${item.area} · ${item.bends.length} 弯 · ${(item.length/1000).toFixed(1)} km</small><strong>${item.name}</strong><span>${best[i] ? "最佳 " + time(best[i]) + "　↗" : "开始比赛　↗"}</span>`;
-    button.onclick = () => start(i);
+    button.innerHTML = `<small>${item.area} · ${item.bends.length} 弯 · ${(item.length/1000).toFixed(1)} km</small><strong>${item.name}</strong><span>${mainline && best[i] ? "最佳 " + time(best[i]) + "　↗" : "开始比赛　↗"}</span>`;
+    button.onclick = () => {
+      if(mainline && i===0 && !developerMode) startStory();
+      else start(i,null,null,!mainline && selectableMaps.includes(i));
+    };
     button.onpointerenter = () => { track = item; };
     button.onfocus = () => { track = item; };
     return button;
@@ -308,13 +481,15 @@ function toggleDeveloperMode() {
   const button=el("developer-mode");
   button.setAttribute("aria-pressed",String(developerMode));
   button.textContent=developerMode ? "开发者模式已开启 · ⌘Q" : "开发者模式 · ⌘Q";
+  if(!developerMode && !selectableMaps.includes(track.index)) track=tracks[0];
+  showMapSelection(mainlineSelection);
 }
 
 el("developer-mode").onclick=toggleDeveloperMode;
 
 function jumpToFinalStretch() {
   if(!developerMode) return;
-  run.s=track.length-150;
+  run.s=run.core ? run.core.start+5 : track.length-150;
   const road=point(run.s);
   run.lateral=run.steering=run.impact=run.driftBlend=0;
   run.driftArmed=run.driftGrace=run.curbSide=0;
@@ -337,7 +512,7 @@ const raceDrivers=[
   {name:"夜航",speed:81,lane:3,color:"#6692c8"}
 ];
 
-const raceMapPool=[...careerOrder.filter(index=>index!==errorWorld && index!==7),9,10];
+const raceMapPool=[...selectableMaps,9,10];
 let raceDrawToken=0;
 
 function startRace(route) {
@@ -455,15 +630,120 @@ function drawRacePortal(progress) {
   ctx.restore();
 }
 
-function start(index,competition=null,portal=null) {
+const coreFallVisible=2.6;
+const coreFallCaptionStart=coreFallVisible+3;
+const coreFallCaptionEnd=coreFallCaptionStart+2;
+const coreFallDuration=coreFallCaptionEnd+3;
+const dreamFadeDuration=1.5;
+
+function makeFortressCore() {
+  // Keep the approach and all five pillars inside the final straight.
+  const start=Math.max(track.bends.at(-1).end+12,track.length-790);
+  return {start,end:track.length,pillars:[0,-4,4,-3,3].map((lane,i)=>({lane,s:start+45+i*61,broken:false})),
+    nextBlocker:10+Math.random()*10,blocker:null,fallAt:null,shot:null};
+}
+
+function fireCoreMissile() {
+  const core=run.core;
+  if(!core?.blocker || core.blocker.s<=run.s+4 || core.shot) return;
+  core.shot={start:run.elapsed,from:point(run.s,run.lateral,.75)};
+  sound?.play("breakable",.45);
+}
+
+function stepFortressCore(previousS,dt=1/120) {
+  const core=run.core;
+  if(!core) return;
+  if(run.elapsed>=core.nextBlocker && !core.blocker && core.fallAt===null) {
+    core.blocker={offset:-54,s:Math.max(0,run.s-54),lane:run.lateral<0 ? 6 : -6,color:"#bc485e"};
+    core.nextBlocker=run.elapsed+10+Math.random()*10;
+  }
+  if(core.blocker) {
+    const car=core.blocker;
+    car.offset=mix(car.offset,26,1-Math.exp(-2.1*dt));
+    car.s=clamp(run.s+car.offset,0,track.length+22);
+    if(car.offset>5) car.lane=mix(car.lane,run.lateral,1-Math.exp(-4*dt));
+    if(car.offset>17 && (run.autopilot || run.assistDriving)) fireCoreMissile();
+    if(core.shot && run.elapsed-core.shot.start>=.27) {
+      shatterCoreObject(car,"traffic");
+      core.blocker=core.shot=null;
+      core.nextBlocker=Math.max(core.nextBlocker,run.elapsed+2);
+    } else if(!core.shot && car.offset>5 && car.offset<26) {
+      run.speed=Math.min(run.speed,26);
+    }
+  }
+  for(const pillar of core.pillars) {
+    if(pillar.broken || previousS>pillar.s+3 || run.s<pillar.s-2.3) continue;
+    if(Math.abs(run.lateral-pillar.lane)>2.35 || run.airborne) continue;
+    pillar.broken=true;
+    shatterCoreObject(pillar,"barrel");
+  }
+  const remaining=core.pillars.filter(p=>!p.broken).length;
+  if(!remaining && core.fallAt===null) {
+    core.fallAt=run.elapsed+5;
+    core.blocker=core.shot=null;
+  }
+  if(remaining && run.s>=core.end) {
+    // Return to the chamber entrance so a missed column can be attempted again.
+    run.s=core.start+8;
+    const road=point(run.s);
+    run.height=road.y;
+    run.heading=run.velocityHeading=run.cameraHeading=road.h;
+    run.airborne=false;
+    run.verticalSpeed=0;
+  }
+  if(core.fallAt!==null) {
+    warning="核心已摧毁 · "+Math.max(0,core.fallAt-run.elapsed).toFixed(1)+" s";
+    if(run.elapsed>=core.fallAt) {
+      run.transition={kind:"coreFall",time:0,duration:coreFallDuration,start:run.s,speed:run.speed,profile:{distance:24}};
+      sound?.play("abyss");
+    }
+  } else {
+    if(run.s>=core.start-140) notice="红色核心机关 "+(5-remaining)+" / 5";
+    if(core.blocker) warning=core.blocker.offset<=5 ? "拦截车辆从后方接近" : "拦截车辆 · 按 E 发射导弹";
+    if(run.s>=core.start-140) noticeTime=.2;
+  }
+}
+
+function shatterCoreObject(item,kind) {
+  run.breakables.debris.push({kind,center:point(item.s,item.lane,.45),
+    time:run.breakables.time,seed:item.s,momentum:kind==="traffic" ? Math.max(76,run.speed+48) : 28});
+  sound?.play(kind==="traffic" ? "interceptorExplosion" : "breakable",1);
+}
+
+function drawFortressCore(distance) {
+  const core=run.core;
+  const red=landmarkPalette("#bb2647");
+  const pulse=landmarkPalette("#ff6178");
+  for(const pillar of core.pillars) {
+    if(pillar.broken || Math.abs(distance-pillar.s)>360) continue;
+    const p=point(pillar.s,pillar.lane);
+    solid(p,3.9,3.9,10.6,red,0,"metal");
+    for(const y of [.35,4,8,10.2]) solid(p,4.05,4.05,.38,pulse,y,"light");
+  }
+  if(!core.blocker) return;
+  drawRival(distance,core.blocker);
+  if(core.shot) {
+    const finish=point(core.blocker.s,core.blocker.lane,.8);
+    const t=clamp((run.elapsed-core.shot.start)/.27,0,1);
+    const from=core.shot.from;
+    const projectile={x:mix(from.x,finish.x,t),y:mix(from.y,finish.y,t),z:mix(from.z,finish.z,t),h:finish.h};
+    solid(projectile,.26,1.55,.27,pulse,0,"light");
+  }
+}
+
+function start(index,competition=null,portal=null,freeRace=false) {
   sound?.unlock();
   window.dreamMusic?.rewind?.();
   if(!portal) sound?.resetCourseMusic();
   track = tracks[index];
-  run = {previous:null,dreamArrival:0,memoryCue:null,memory:null,autopilot:index===7,titleTime:0,rival:index===5 ? makeRival() : null,cruise:null,s:0, speed:0, elapsed:0, countdown:3, lateral:0, heading:0, velocityHeading:0, cameraHeading:0, height:track.points[0].y, verticalSpeed:0, airborne:false, pitch:0, impact:0, steering:0, driftArmed:0, driftGrace:0, driftBlend:0, uAssist:null, uEntry:null, transition:null, drift:false, curbSide:0};
-  run.breakables={time:0,nextTraffic:.85,serial:0,traffic:[],broken:new Set(),debris:[]};
+  run = {previous:null,dreamArrival:0,memoryCue:null,memory:null,autopilot:index===7 && !freeRace,titleTime:0,rival:index===5 && !freeRace ? makeRival() : null,cruise:null,s:0, speed:0, elapsed:0, countdown:3, lateral:0, heading:0, velocityHeading:0, cameraHeading:0, height:track.points[0].y, verticalSpeed:0, airborne:false, pitch:0, impact:0, steering:0, driftArmed:0, driftGrace:0, driftBlend:0, uAssist:null, uEntry:null, transition:null, drift:false, curbSide:0};
+  run.breakables={time:0,broken:new Set(),debris:[]};
   run.competition=competition;
-  el("eyebrow").textContent=competition ? "竞速模式" : "主线模式";
+  run.freeRace=freeRace;
+  run.assistDriving=assistDriving;
+  run.confirmedBend=null;
+  run.core=index===5 && !competition && !freeRace ? makeFortressCore() : null;
+  el("eyebrow").textContent=competition ? "竞速模式" : freeRace ? "自由竞速" : "主线模式";
   if(competition) {
     run.autopilot=false;
     run.rival=null;
@@ -473,7 +753,7 @@ function start(index,competition=null,portal=null) {
       run.speed=52;
       run.titleTime=3;
     }
-  } else jumpToFinalStretch();
+  } else if(!freeRace) jumpToFinalStretch();
   notice = warning = "";
   noticeTime = 0;
   keys.clear();
@@ -507,8 +787,8 @@ function pause() {
   state = "pause";
   window.dreamMusic?.pause?.();
   sound?.pauseCourseMusic();
-  overlay("比赛暂停","继续驾驶，或返回主线选关。",[
-    ["继续",resume],["重新开始",()=>run.competition ? startRace(run.competition.route) : start(track.index)],["返回主界面",showMenu]
+  overlay("比赛暂停","继续驾驶，或返回主界面。",[
+    ["继续",resume],["重新开始",()=>run.competition ? startRace(run.competition.route) : start(track.index,null,null,run.freeRace)],["返回主界面",showMenu]
   ]);
 }
 function resume() {
@@ -523,6 +803,10 @@ function finish() {
   const occurred=run.transition;
 
   const result=run.elapsed;
+  if(!developerMode && !run.competition && !run.freeRace) {
+    const stage=careerOrder.indexOf(previous.index);
+    if(stage===mainlineUnlocked && stage<careerOrder.length-1) saveMainlineProgress(stage+1);
+  }
   if(!developerMode) {
     best[previous.index] = Math.min(best[previous.index] || Infinity,result);
     try { localStorage.setItem("apex-circuit-dream-v1",JSON.stringify({...saved,rebalancedBest:best,clockDreamBest:best[7],memoryDreamBest,longDreamBest,shortDreamBest,previousSpaceBest,legacyBest})); } catch {}
@@ -532,6 +816,10 @@ function finish() {
     run.speed=0;
     run.victoryTime=3;
     state="victory";
+    if(!developerMode) {
+      beginPoemEnding();
+      return;
+    }
     sound?.play("finish");
     overlay("你赢了","梦幻梦境 · "+time(result),[["返回主界面",showMenu]]);
     return;
@@ -548,10 +836,12 @@ function finish() {
   run.velocityHeading=angleDelta(terminal.h,run.velocityHeading);
   run.cameraHeading=angleDelta(terminal.h,run.cameraHeading);
   run.elapsed=0;
+  run.confirmedBend=null;
   run.s=occurred?.profile?.distance ?? 0;
   run.uAssist=run.uEntry=null;
   track=next;
-  run.breakables={time:0,nextTraffic:.85,serial:0,traffic:[],broken:new Set(),debris:[]};
+  run.core=track.index===5 ? makeFortressCore() : null;
+  run.breakables={time:0,broken:new Set(),debris:[]};
   run.cruise=null;
   run.autopilot=track.index===7 || run.autopilot;
   run.titleTime=occurred?.kind==="fortressExit" ? 0 : 3;
@@ -573,8 +863,8 @@ function finish() {
     }
     keys.clear();
   }
-  if(occurred?.kind==="trophy") {
-    run.dreamArrival=3;
+  if(occurred?.kind==="coreFall") {
+    run.dreamArrival=dreamFadeDuration;
     run.pitch=run.lateral=run.heading=run.velocityHeading=run.cameraHeading=0;
   }
   const entry=roadContact(run.s,run.heading,run.pitch);
@@ -666,23 +956,13 @@ function advanceTransition(dt) {
     }
     return;
   }
-  if(sequence.kind==="trophy") {
-    const chaseTime=Math.min(sequence.time,8);
-    const fall=clamp(sequence.time-8,0,5);
-    noticeTime=Math.max(0,noticeTime-dt);
-    run.s=track.length+chaseTime*sequence.speed+fall*sequence.speed*.31;
-    run.height=point(run.s).y-fall*fall*5.7;
-    run.pitch=-Math.min(.83,fall*.24);
-    const steer=Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
-    sequence.lane=clamp(sequence.lane+steer*dt*(fall>0 ? 4 : 11),-11.8,11.8);
-    run.lateral=mix(run.lateral,sequence.lane,1-Math.exp(-6*dt));
-    run.heading=run.velocityHeading=run.cameraHeading=point(run.s).h;
-    run.airborne=fall>0;
+  if(sequence.kind==="coreFall") {
+    const fallTime=Math.min(sequence.time,coreFallVisible);
+    run.s=Math.min(track.points.length-3,sequence.start+fallTime*sequence.speed*.39);
+    run.height=point(run.s).y-fallTime*fallTime*7.3;
+    run.pitch=-Math.min(.68,fallTime*.27);
+    run.airborne=true;
     warning="";
-    if(!sequence.broke && fall>0) {
-      sequence.broke=true;
-      sound?.play("abyss");
-    }
     if(progress>=1) finish();
     return;
   }
@@ -748,7 +1028,11 @@ function drive(dt) {
   run.elapsed += dt;
   noticeTime -= dt;
   run.impact *= Math.exp(-8*dt);
-  const steer = run.autopilot ? 0 : Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
+  const guided=run.assistDriving && !run.autopilot;
+  const nextBend=guided ? track.bends.find(bend=>bend.end>run.s) : null;
+  const bendConfirmed=nextBend && run.confirmedBend===nextBend;
+  const guidedDrift=Boolean(bendConfirmed && nextBend.drift && run.s>=nextBend.start-9 && !run.airborne);
+  const steer = run.autopilot || guided ? 0 : Number(keys.has("KeyD"))-Number(keys.has("KeyA"));
   if(run.driftArmed>0 && steer && run.speed>8 && !run.airborne) {
     run.driftGrace=driftWindow;
     run.driftArmed=0;
@@ -756,7 +1040,7 @@ function drive(dt) {
   run.driftArmed = Math.max(0,run.driftArmed-dt);
   if(run.speed<=8) run.driftGrace=0;
   else if(run.driftGrace>0) run.driftGrace = steer ? driftWindow : Math.max(0,run.driftGrace-dt);
-  const sliding = run.driftGrace>0 && !run.airborne;
+  const sliding = guidedDrift || run.driftGrace>0 && !run.airborne;
   run.driftBlend = mix(run.driftBlend,Number(sliding),1-Math.exp(-(sliding ? 14 : 19)*dt));
   const braking = !run.autopilot && keys.has("KeyS");
   run.steering = mix(run.steering,steer,1-Math.exp(-mix(steer ? 32 : 39,17,run.driftBlend)*dt));
@@ -769,6 +1053,8 @@ function drive(dt) {
   const engine = 34*(1-run.speed/topSpeed)+launch;
   const acceleration = run.airborne ? 0 : (braking ? -61 : engine)+slopeForce;
   run.speed = clamp(run.speed+acceleration*dt,0,track.index===errorWorld ? errorSpeedLimit : topSpeedLimit);
+  const stopAt=nextBend && !bendConfirmed ? Math.max(0,nextBend.start-8) : Infinity;
+  if(guided && stopAt<Infinity) run.speed=Math.min(run.speed,Math.sqrt(115*Math.max(0,stopAt-run.s)));
   const highSpeed = clamp(run.speed/75,0,1);
   const turnRate = run.airborne ? .36 : mix(Math.min(1.04,run.speed*.0195),mix(2.82,2.24,highSpeed),run.driftBlend);
   run.heading += run.steering*turnRate*clamp(run.speed/4,0,1)*dt;
@@ -825,8 +1111,9 @@ function drive(dt) {
     const laneScale=clamp(1-run.lateral*curvature,.62,1.45);
     nextS=mix(nextS,run.s+travel/laneScale,assistStrength);
   }
-  if(run.autopilot) nextS=track.index===7 && !run.competition && !developerMode ? cruiseStep(dt) : Math.min(drivingLimit,run.s+run.speed*dt);
-  if(track.index===7 && !run.competition && !developerMode) nextS=Math.min(nextS,track.length-1);
+  if(guided) nextS=Math.min(drivingLimit,Math.max(run.s,stopAt),run.s+run.speed*dt);
+  if(run.autopilot) nextS=track.index===7 && !run.competition && !run.freeRace && !developerMode ? cruiseStep(dt) : Math.min(drivingLimit,run.s+run.speed*dt);
+  if(track.index===7 && !run.competition && !run.freeRace && !developerMode) nextS=Math.min(nextS,track.length-1);
   if(track.index===errorWorld && !developerMode) {
     nextS=Math.min(nextS,run.s+errorSpeedLimit*dt);
 
@@ -853,10 +1140,13 @@ function drive(dt) {
     if(entered) run.uEntry={bend:entered,offset:mix(run.lateral,offset,(entered.start-run.s)/(nextS-run.s))};
     else if(run.uEntry && (nextS<run.uEntry.bend.start || nextS>=run.uEntry.bend.end)) run.uEntry=null;
   }
-  if(run.autopilot) {
-    offset=run.lateral*Math.exp(-2.8*dt);
-    run.heading+=angleDelta(run.heading,center.h)*(1-Math.exp(-10*dt));
+  if(run.autopilot || guided) {
+    const pillar=run.core?.pillars.find(p=>!p.broken && p.s>=run.s-3 && p.s-run.s<100);
+    offset=mix(run.lateral,pillar?.lane ?? 0,1-Math.exp(-5*dt));
+    const driftYaw=guidedDrift ? nextBend.direction*.26*run.driftBlend : 0;
+    run.heading+=angleDelta(run.heading,center.h+driftYaw)*(1-Math.exp(-10*dt));
     run.velocityHeading=center.h;
+    if(guided) run.drift=guidedDrift && run.speed>9 && run.driftBlend>.2;
   }
   const side = Math.sign(offset);
   const relativeMotion = angleDelta(center.h,run.velocityHeading);
@@ -881,7 +1171,7 @@ function drive(dt) {
     if(headingToWall>0) run.heading += angleDelta(run.heading,tangent)*(1-Math.exp(-7*dt));
   }
   run.curbSide = scraping ? side : 0;
-  const ramp = track.features.find(feature=>feature.kind==="jump" && run.s<feature.lip && nextS>=feature.lip);
+  const ramp = track.features.find(feature=>feature.kind==="jump" && feature.lip<(run.core?.start ?? Infinity) && run.s<feature.lip && nextS>=feature.lip);
   if(ramp && !run.airborne && run.speed>22) {
     run.airborne=true;
     const uphill=point(ramp.lip).y-point(ramp.lip-1).y;
@@ -925,7 +1215,7 @@ function drive(dt) {
     const remaining = Math.max(0,Math.ceil(upcoming.start-run.s));
     warning = `${direction} ${type}　${upcoming.drift ? "点 W · "+key : key}　${remaining ? remaining+" m" : "弯道中"}`;
   }
-  const jump = track.features.find(feature=>feature.kind==="jump" && feature.lip>=run.s && feature.lip-run.s<100);
+  const jump = track.features.find(feature=>feature.kind==="jump" && feature.lip<(run.core?.start ?? Infinity) && feature.lip>=run.s && feature.lip-run.s<100);
   if(run.uAssist) warning=run.uAssist.name+" · 沿入弯路线漂移";
   if(track.ascentStart!==null && run.s>=track.ascentStart) {
     warning=(run.height>485 ? "轨道终点" : "升空坡道")+" · 海拔 "+Math.round(run.height)+" m";
@@ -936,9 +1226,11 @@ function drive(dt) {
     if(hall) warning=castleRoom(hall,run.s).name;
   }
   if(jump) warning="飞跃台　"+Math.ceil(jump.lip-run.s)+" m";
-  if(!warning && !openFinalStretch && track.index!==7 && track.length-run.s<transitionRange) {
+  if(!warning && !run.freeRace && !openFinalStretch && track.index!==7 && track.length-run.s<transitionRange) {
     warning="前方 · "+nextTrack(track).name+"　"+Math.ceil(track.length-run.s)+" m";
   }
+  if(run.core) stepFortressCore(previousS,dt);
+  if(run.transition?.kind==="coreFall") return;
   if(openFinalStretch && run.s>=track.bends.at(-1).end) warning="沿直道前进";
   if(run.competition) {
     advanceRaceOpponents(dt);
@@ -951,6 +1243,21 @@ function drive(dt) {
     }
     return;
   }
+  if(run.freeRace) {
+    const goal=freeRaceFinishDistance();
+    if(run.s>=goal) {
+      run.s=goal;
+      run.speed=0;
+      state="freeRaceResult";
+      sound?.play("finish");
+      overlay("你赢了",track.name+" · "+time(run.elapsed),[
+        ["重新开始",()=>start(track.index,null,null,true)],["返回主界面",showMenu]
+      ]);
+    } else if(goal-run.s<transitionRange && !warning) {
+      warning="前方 · 终点 "+Math.ceil(goal-run.s)+" m";
+    }
+    return;
+  }
   if(track.index===1 && run.s>=track.length-48) {
     const water=point(track.length).y;
     run.transition={kind:"dive",time:0,start:run.s,height:run.height,
@@ -959,13 +1266,8 @@ function drive(dt) {
   } else if(run.s>=track.length && !openFinalStretch) {
     run.s=track.length;
     if(track.index===7) finish();
-    else if(track.index===5) {
-      const speed=clamp(run.speed,55,105);
-      notice="决战 · 第 1 名";
-      noticeTime=8;
-      run.transition={kind:"trophy",time:0,duration:16,speed,lane:run.lateral,profile:{distance:24}};
-      run.speed=speed;
-      noticeTime=0;
+    else if(track.index===5 && run.core) {
+      run.speed=0;
     } else beginArrival();
   }
 }
@@ -1029,6 +1331,7 @@ function solid(p,w,l,h,colors,base=0,material="stone") {
   const top = p => ({...p,y:p.y+h});
   const vertices=[a,b,c,d,top(a),top(b),top(c),top(d)];
   const projected=vertices.map(view);
+  if(!projected.some(vertex=>vertex.z>=1)) return;
   const faces=solidFaces.map(([a,b,c,d],index)=>({
     index,depth:((0+projected[a].z)+projected[b].z)+projected[c].z+projected[d].z
   }));
@@ -1046,9 +1349,8 @@ function clearOfRoad(p,radius,overpassDistance) {
   if(track.sceneryClearance.has(key)) return track.sceneryClearance.get(key);
   const withinRoad=segment=>{
     if(overpassDistance!==undefined && Math.abs(segment.distance-overpassDistance)<22) return false;
-    const {a,b}=segment;
-    const dx=b.x-a.x, dz=b.z-a.z;
-    const fraction=clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/(dx*dx+dz*dz),0,1);
+    const {a,dx,dz,lengthSquared}=segment;
+    const fraction=clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/lengthSquared,0,1);
     return (p.x-a.x-dx*fraction)**2+(p.z-a.z-dz*fraction)**2<margin*margin;
   };
   let clear=true;
@@ -1437,35 +1739,6 @@ function bendMarkers(bend, start, end) {
   }
 }
 
-function trophy(distance) {
-  const gold=["#f5cc6d","#ae702b","#c38a3b","#f0b650","#ffeaa0"];
-  const foot=point(distance+1.2);
-  solid(foot,roadHalfWidth*2,2.4,.85,gold);
-  solid(foot,12,5,2.3,gold,.8);
-  solid(foot,3.2,3.4,5.8,gold,2.9);
-  const rings=[[3.3,8],[5.9,10.8],[7.1,15.7],[7.1,16.5]];
-  const ring=(i,[radius,y])=>{
-    const angle=i*Math.PI/6;
-    return point(distance+1.2+Math.sin(angle)*radius*.7,Math.cos(angle)*radius,y);
-  };
-  for(let level=0;level<rings.length-1;level++) for(let i=0;i<12;i++) {
-    polygon([ring(i,rings[level]),ring(i+1,rings[level]),
-      ring(i+1,rings[level+1]),ring(i,rings[level+1])],gold[i%5]);
-  }
-  for(const side of [-1,1]) {
-    solid(point(distance+1.1,side*7.55),2.6,1.2,.62,gold,14.8);
-    solid(point(distance+1.1,side*8.65),.62,1.2,5.2,gold,9.9);
-    solid(point(distance+1.1,side*6.85),3.8,1.2,.62,gold,9.9);
-    for(const offset of [17.7,24]) {
-      const light=point(distance-9,side*offset);
-      solid(light,2.7,2.1,1.42,["#485267","#2b3850","#3d4660","#65728a","#fff0b4"]);
-      const swing=Math.sin(sceneTime*1.03+offset)*4;
-      polygon([point(distance-9,side*offset-.47,1.43),point(distance-9,side*offset+.47,1.43),
-        point(distance+14,swing+side*6.2,24),point(distance+14,swing-side*5.2,24)],"#ffebae",.16);
-    }
-  }
-}
-
 function gate(s) {
   const color = ["#bbeb42","#89ae37","#68852c","#b1d349","#e7ff8f"];
   const halfSpan=roadHalfWidth+1.45;
@@ -1620,7 +1893,7 @@ const memoryRoutes=[
   [2,815,1650],
   [3,660,1500],
   [6,memoryTracks[6].ascentStart+90,memoryTracks[6].ascentStart+1040],
-  [4,memorySpaceTrack.cloudClimb-530,memorySpaceTrack.cloudClimb+300],
+  [4,tracks[4].cloudClimb-700,tracks[4].cloudClimb+130],
   [5,memoryTracks[5].halls[0].start-125,memoryTracks[5].halls[0].start+710]
 ];
 const memoryDuration=dreamFinishTime-memoryMusicTime;
@@ -1740,7 +2013,7 @@ function paintAurora() {
   }
 }
 
-function paintFortressSky(heading,curtainOffset=0,opacity=1) {
+function paintFortressSky(heading,curtainOffset=0,opacity=1,drawSky=true) {
   ctx.save();
   ctx.globalAlpha=opacity;
   const sky=ctx.createLinearGradient(0,0,width*.28,height);
@@ -1749,8 +2022,10 @@ function paintFortressSky(heading,curtainOffset=0,opacity=1) {
   sky.addColorStop(.56,"#485b91");
   sky.addColorStop(.81,"#a678ab");
   sky.addColorStop(1,"#e8b4d3");
-  ctx.fillStyle=sky;
-  ctx.fillRect(0,0,width,height);
+  if(drawSky) {
+    ctx.fillStyle=sky;
+    ctx.fillRect(0,0,width,height);
+  }
 
   const turn=heading/(Math.PI*2);
   for(let i=0;i<152;i++) {
@@ -2025,7 +2300,7 @@ function drawCollapsingDistrict(anchor,scale,seed,collapse) {
       const a=crack[i-1], b=crack[i];
       polygon([a,b,{...b,y:b.y-scale*.28},{...a,y:a.y-scale*.28}],"#ef6975",.76,"light");
     }
-    const angle=side*collapse*1.32;
+    const angle=side*collapse*1.55;
     const fallen=collapse*collapse*height*.84;
     const topPoint=(dx,dy,dz)=>local(x+dx*Math.cos(angle)+dy*Math.sin(angle),
       height*.48-fallen+dy*Math.cos(angle)-dx*Math.sin(angle),z+dz);
@@ -2038,13 +2313,13 @@ function drawCollapsingDistrict(anchor,scale,seed,collapse) {
     polygon([topPoint(-3.8,height*.52,-3.7),topPoint(3.8,height*.52,-3.7),
       topPoint(3.8,height*.52,3.7),topPoint(-3.8,height*.52,3.7)],stone[4]);
   }
-  for(let i=0;i<9;i++) {
-    const progress=clamp(collapse*1.32-i*.045,0,1);
-    const reach=4+progress*(6+(hash(seed+i*23)%1)*8);
+  for(let i=0;i<14;i++) {
+    const progress=clamp(collapse*1.45-i*.036,0,1);
+    const reach=4+progress*(9+(hash(seed+i*23)%1)*12);
     const height=Math.max(0,(10+(hash(seed+i*9)%1)*24)*(1-progress*progress));
     const p=local(side*reach,height,(hash(seed+i*31)%1-.5)*15);
     p.h+=progress*3+i;
-    const size=scale*(.7+(hash(seed+i*47)%1)*1.5);
+    const size=scale*(.9+(hash(seed+i*47)%1)*2.1);
     solid(p,size,size*.74,size*.61,stone);
   }
 }
@@ -2073,11 +2348,12 @@ function renderLandmarkLayer() {
   }
   for(const {p,scale,seed} of course.detailPlots) {
     const depth=view(p);
-    const range=course.index===errorWorld && scale>=3 ? 2110 : scale<1 ? 350 : 1510;
+    const range=course.index===errorWorld ? (scale>=3 ? 2110 : scale<1 ? 520 : 1510) : scale<1 ? 350 : 1510;
     if(depth.z<8 || depth.z>range || Math.abs(depth.x)>depth.z*1.27+52) continue;
     if(course.index===errorWorld && !run?.competition && state!=="menu") {
       const progress=errorProgress();
-      const collapse=smoothMemory((progress-(.18+(hash(seed+19)%1)*.63))/.16);
+      const onset=.08+(hash(seed+19)%1)*.56;
+      const collapse=smoothMemory((progress-onset)/.29);
       if(collapse>=.99) {
         const rubble={...p,y:p.y-.4};
         solid(rubble,21*scale,14*scale,3.3*scale,landmarkPalette("#40232f"));
@@ -2130,34 +2406,63 @@ function oceanFish(p,dx,dz,size,pearl) {
 
 function drawOrbitalCity(distance) {
   if(distance<-100 || distance>=track.cloudClimb-24) return;
-  const spacing=275;
+  const spacing=218;
   const first=Math.max(440,440+Math.floor((distance-660-440)/spacing)*spacing);
   const structure=["#3c496d","#28354d","#34435e","#50617f","#7583a1"];
   const roof=["#6b7797","#45516f","#576583","#7183a5","#93a8c2"];
-  for(let station=first;station<Math.min(track.cloudClimb-370,distance+1150);station+=spacing) {
-    for(const bank of [-1,1]) for(const [row,offset] of [340,590,880].entries()) {
+  for(let station=first;station<Math.min(track.cloudClimb-370,distance+1460);station+=spacing) {
+    for(const bank of [-1,1]) for(const [row,offset] of [295,475,675,910,1160].entries()) {
       const p=point(station+row*53,bank*offset,-32-row*12);
       const depth=view(p);
-      if(depth.z<25 || depth.z>1450 || Math.abs(depth.x)>depth.z*1.9+190 || !clearOfRoad(p,146)) continue;
-      solid(p,142,210,18,structure,-18,"metal");
+      if(depth.z<25 || depth.z>1710 || Math.abs(depth.x)>depth.z*1.9+190 || !clearOfRoad(p,146)) continue;
+      const districtPoint=(right,forward,up=0)=>({...p,
+        x:p.x+Math.cos(p.h)*right+Math.sin(p.h)*forward,
+        z:p.z-Math.sin(p.h)*right+Math.cos(p.h)*forward,y:p.y+up});
+      solid(p,160,210,18,structure,-18,"metal");
       solid(p,126,190,54,structure,-72,"metal");
-      for(let block=0;block<8;block++) {
+      for(let block=0;block<12;block++) {
         const seed=station+row*71+block*17+bank*19;
-        const side=(block%4-1.5)*31;
-        const forward=block<4 ? -38 : 38;
-        const tower={...p,x:p.x+Math.cos(p.h)*side+Math.sin(p.h)*forward,
-          z:p.z-Math.sin(p.h)*side+Math.cos(p.h)*forward};
-        const tall=36+Math.pow(hash(seed)%1,1.5)*124;
+        const side=(block%4-1.5)*32;
+        const forward=(Math.floor(block/4)-1)*52;
+        const tower=districtPoint(side,forward);
+        const tall=38+Math.pow(hash(seed)%1,1.5)*(row>=2 ? 176 : 132);
         const width=15+(hash(seed+4)%1)*6;
         solid(tower,width,25,tall,structure,0,"metal");
         solid(tower,width+1,26,3,roof,tall-1,"metal");
         solid(tower,width*.55,12,11,roof,tall+2,"metal");
         const faceX=tower.x-bank*Math.cos(tower.h)*(width/2+.06);
         const faceZ=tower.z+bank*Math.sin(tower.h)*(width/2+.06);
-        for(let level=6;level<tall-2;level+=7) {
+        for(let level=6;level<tall-2;level+=depth.z>850 ? 17 : 9) {
           const light=(level+block)%3===0 ? "#bfd3ff" : "#dcb6e4";
           const window={...tower,x:faceX,z:faceZ};
           solid(window,.14,18,.58,Array(5).fill(light),level,"light");
+        }
+      }
+      if(row>=2) {
+        const crossing=Math.floor((station-440)/spacing)%2===0;
+        const viaduct=districtPoint(bank*58,0,19+row*8);
+        const span=crossing ? 208 : 184;
+        if(clearOfRoad(viaduct,span*.59)) {
+          solid(viaduct,15,span,3,structure,0,"metal");
+          for(const shoulder of [-1,1]) {
+            solid(districtPoint(bank*58+shoulder*6.9,0,viaduct.y-p.y),.55,span,1.4,roof,3,"metal");
+            solid(districtPoint(bank*58+shoulder*6.55,0,viaduct.y-p.y),.21,span,.16,
+              Array(5).fill("#b1c7eb"),3.95,"light");
+          }
+          for(const support of [-66,0,66]) {
+            solid(districtPoint(bank*58,support),5,8,viaduct.y-p.y,structure,0,"metal");
+          }
+          if(!crossing) {
+            const tunnelHeight=viaduct.y-p.y+3;
+            solid(districtPoint(bank*58,21,tunnelHeight),16,96,1.1,roof,8.2,"metal");
+            for(const shoulder of [-1,1]) {
+              const wall=districtPoint(bank*58+shoulder*7.8,21,tunnelHeight);
+              solid(wall,.66,96,8.2,structure,0,"metal");
+              for(const rib of [-44,-19,6,31]) {
+                solid(districtPoint(bank*58+shoulder*7.65,21+rib,tunnelHeight),1.1,1.6,8.2,roof,0,"metal");
+              }
+            }
+          }
         }
       }
     }
@@ -2214,7 +2519,7 @@ function drawChineseCity(distance) {
   const glass=landmarkPalette("#4d6b85");
   const roof=landmarkPalette(shanghai ? "#40566b" : "#bd8644");
   const lamps=Array(5).fill(shanghai ? "#c2edff" : "#ffe3ad");
-  const interval=220;
+  const interval=175;
   const first=Math.max(110,110+Math.floor((distance-260-110)/interval)*interval);
   for(let station=first;station<Math.min(track.length,distance+950);station+=interval) {
     for(const side of [-1,1]) {
@@ -2278,13 +2583,87 @@ function drawChineseCity(distance) {
   }
 }
 
+function drawCityHighRises(distance) {
+  const shanghai=track.index===9;
+  const spacing=235;
+  const first=Math.max(220,220+Math.floor((distance-180-220)/spacing)*spacing);
+  const shells=shanghai ? ["#273f5e","#394a67","#4e5370"] : ["#786f67","#637782","#9a8c7e"];
+  const highlights=shanghai ? ["#b9e4ff","#e6c38e"] : ["#adc3c8","#d3b999"];
+  for(let station=first;station<Math.min(track.length-100,distance+1050);station+=spacing) {
+    for(const side of [-1,1]) {
+      const offset=side*(shanghai && side===1 ? 236 : 146);
+      const center=point(station,offset);
+      const depth=view(center);
+      if(depth.z<35 || depth.z>1170 || Math.abs(depth.x)>depth.z*1.40+100 || !clearOfRoad(center,68)) continue;
+      center.y=landSurface;
+      const at=(x,z)=>({...center,x:center.x+Math.cos(center.h)*x+Math.sin(center.h)*z,
+        z:center.z-Math.sin(center.h)*x+Math.cos(center.h)*z});
+      solid(center,102,72,2.8,landmarkPalette(shells[0]),-2);
+      for(let block=0;block<6;block++) {
+        const x=(block%3-1)*30;
+        const z=block<3 ? -18 : 18;
+        const tower=at(x,z);
+        const height=(shanghai ? 28 : 20)+(hash(station+side*73+block*19)%1)*(shanghai ? 103 : 75);
+        const palette=landmarkPalette(shells[block%3]);
+        const width=14+block%3*2;
+        solid(tower,width,20,height,palette,.8,"metal");
+        solid(tower,width*.73,16,4.5,palette,height+.8,"metal");
+        const facade=at(x-side*(width*.5+.07),z);
+        const glow=landmarkPalette(highlights[block%2]);
+        for(let floor=5;floor<height-3;floor+=depth.z>650 ? 11 : 6) {
+          solid(facade,.10,16,.4,glow,floor,"light");
+        }
+      }
+    }
+  }
+}
+
+function drawTieredSkyline(distance) {
+  const spacing=360;
+  const first=Math.max(140,140+Math.floor((distance-420-140)/spacing)*spacing);
+  const limit=track.cloudClimb-120;
+  const stone=landmarkPalette("#536684");
+  const glass=landmarkPalette("#9cb8e0");
+  const trim=landmarkPalette("#a3b7d3");
+  const lamp=landmarkPalette("#b6dfff");
+  for(let station=first;station<Math.min(limit,distance+1280);station+=spacing) {
+    for(const tier of [-1,1]) for(const side of [-1,1]) {
+      const seed=station+side*19+tier*41;
+      const anchor=point(station+(tier===1 ? 70 : 0),
+        side*(174+(hash(seed)%1)*85),tier===1 ? 75 : -135);
+      const depth=view(anchor);
+      if(depth.z<40 || depth.z>1370 || Math.abs(depth.x)>depth.z*1.25+95 ||
+        !clearOfRoad(anchor,83)) continue;
+      solid(anchor,104,116,6,stone,-6,"metal");
+      solid(anchor,73,91,15,stone,-19,"metal");
+      solid(anchor,104,116,.75,lamp,-6,"light");
+      for(let block=0;block<6;block++) {
+        const across=(block%3-1)*30;
+        const along=block<3 ? -28 : 28;
+        const tower={...anchor,x:anchor.x+Math.cos(anchor.h)*across+Math.sin(anchor.h)*along,
+          z:anchor.z-Math.sin(anchor.h)*across+Math.cos(anchor.h)*along};
+        const rise=24+(hash(seed+block*27)%1)*(tier===1 ? 63 : 78);
+        const span=14+(hash(seed+block*37+1)%1)*8;
+        solid(tower,span+3,span+5,5,stone,0,"metal");
+        solid(tower,span,span+2,rise,glass,5,"facade");
+        solid(tower,span+1,span+3,2,trim,rise+4,"metal");
+        solid(tower,span*.64,span*.7,7,stone,rise+6,"metal");
+        solid(tower,span*.58,span*.64,.65,lamp,rise+12,"light");
+        solid(tower,.65,.65,5+block,trim,rise+12.5,"metal");
+      }
+    }
+  }
+}
+
 function worldBackdrop(distance=0) {
   if(track.index>=9) {
     drawChineseCity(distance);
+    drawCityHighRises(distance);
     return;
   }
   if(track.index!==4) renderLandmarkLayer();
-  if(track.index===4 && !run?.memory) drawOrbitalCity(distance);
+  if(track.index===4) drawOrbitalCity(distance);
+  if(track.index===4) drawTieredSkyline(distance);
   if(track.index===2 && !run?.memory) drawOceanFish(distance);
   if(track.index===0 && distance<670) distantBridge();
   if(track.index===0 || track.index===1) farLandscape();
@@ -2819,8 +3198,7 @@ function castleHall(center,width,length,height,rise) {
   }
 }
 
-function cloudKeep(reveal=1) {
-  const center=fortressCenter();
+function cloudKeep(reveal=1,center=fortressCenter()) {
   const at=(x,z,y=0)=>({x:center.x+x,z:center.z+z-(1-reveal)*360,
     y:center.y+y+(1-reveal)*700,h:0});
   const island=at(0,0);
@@ -3006,6 +3384,10 @@ function courseLighting(distance, side) {
     point(distance+4,edge,.046),point(distance-4,edge,.046)],hue,.10);
 }
 
+function freeRaceFinishDistance() {
+  return track.index===1 ? track.length-48 : track.length;
+}
+
 function renderCourse(start,end) {
   const extended=track.index===errorWorld && !run?.competition;
   const roadLimit=track.index===1 ? track.length-48 : extended ? track.points.length-2 : track.length;
@@ -3061,7 +3443,7 @@ function renderCourse(start,end) {
       polygon([point(a,edge,1.1),point(b,edge,1.1),point(b,edge,1.37),point(a,edge,1.37)],"#b7d6db");
       if(section%3===0) solid(point(a,edge),.16,.25,1.38,Array(5).fill("#778f9b"));
     }
-    const ramp=track.features.find(feature=>feature.kind==="jump" && b>=feature.start && a<feature.lip);
+    const ramp=track.features.find(feature=>feature.kind==="jump" && feature.lip<(run?.core?.start ?? Infinity) && b>=feature.start && a<feature.lip);
     strip(a,b,-roadHalfWidth,roadHalfWidth,ramp ? "#374755" : track.road,.012,"asphalt");
     if(ramp) {
       const stripe=Math.min(b,ramp.lip);
@@ -3150,9 +3532,18 @@ function renderCourse(start,end) {
     }
   }
   for(const bend of track.bends) if(bend.end>=start && bend.start-26<=end) bendMarkers(bend,start,end);
-  if(track.index!==1 && track.length>=start && track.length<=end+4) {
-    if(track.index===5 && run?.transition?.kind!=="trophy") trophy(track.length+52);
-    else gate(track.length);
+  if(run?.freeRace && state!=="menu") {
+    const goal=freeRaceFinishDistance();
+    if(goal>=start && goal<=end+4) {
+      for(let lane=0;lane<12;lane++) for(let row=0;row<2;row++) {
+        const left=-roadHalfWidth+lane*roadHalfWidth/6;
+        const right=left+roadHalfWidth/6;
+        const a=goal-2+row;
+        strip(a,a+1,left,right,(lane+row)%2 ? "#151924" : "#edf5fa",.028);
+      }
+    }
+  } else if(track.index!==1 && track.length>=start && track.length<=end+4) {
+    if(track.index!==5 || run?.competition) gate(track.length);
   }
 
 }
@@ -3210,9 +3601,9 @@ function renderJoinedCourse(neighbor,ahead,distance,reveal=1) {
 }
 
 function abyssRoad(s,sequence) {
-  const breakAt=track.length+sequence.speed*8;
-  const fall=Math.max(0,sequence.time-8);
-  const first=Math.max(track.length,Math.floor((s-68-track.length)/5)*5+track.length);
+  const breakAt=sequence.start;
+  const fall=Math.max(0,sequence.time);
+  const first=Math.max(0,Math.floor((s-68)/5)*5);
   const last=Math.min(track.points.length-10,s+230);
   for(let a=first;a<last;a+=5) {
     if(!fall || a<breakAt-22) {
@@ -3235,8 +3626,6 @@ function abyssRoad(s,sequence) {
         lane%2 ? "#5d638a" : "#444b72");
     }
   }
-  const trophyDistance=track.length+Math.min(sequence.time,8)*sequence.speed+52;
-  if(fall<1.5) trophy(trophyDistance);
 }
 
 function drawFortressStars(carPoint,intensity) {
@@ -3354,15 +3743,30 @@ function baseSection(a,b) {
   const slab=Math.floor(a/12)%2 ? "#526079" : "#47536c";
   shell(-edge,level(-.14),edge,level(-.14),"#4e6077");
   shell(-edge,ceilingAt,edge,ceilingAt,"#35435b");
-  const windowTop=run?.memory ? 10.9 : 14.1;
+  const windowTop=14.1;
   for(const side of [-1,1]) {
     const wall=side*edge;
-    const window=climb===0 && (run?.memory ? side===1 : a>=160 && b<track.cloudClimb-24);
+    const window=climb===0 && a>=160 && b<track.cloudClimb-24;
     if(window) {
       shell(wall,level(-.15),wall,level(3.35),slab);
       shell(wall,level(windowTop),wall,ceilingAt,slab);
-      const clarity=run?.memory ? 1 : smoothMemory((a-160)/145)*smoothMemory((track.cloudClimb-24-b)/160);
+      const clarity=smoothMemory((a-160)/145)*smoothMemory((track.cloudClimb-24-b)/160);
       shell(wall,level(3.35),wall,level(windowTop),"#95bcf5","light",mix(.97,.095,clarity));
+      if(side===1 && clarity>0) {
+        shell(wall-.025,level(5.4),wall-.025,level(windowTop-.2),"#ffbe8b","light",.12*clarity);
+        const station=Math.floor(a/12)*12;
+        if(a%12===0 && b-a>=3.9) {
+          // Project each illuminated window bay diagonally across the road.
+          for(const [inset,opacity] of [[0,.045],[.55,.056],[1.1,.07],[1.65,.08]]) {
+            polygon([
+              point(station+.8+inset,roadHalfWidth-.95,.043),
+              point(station+10.8-inset,roadHalfWidth-.95,.043),
+              point(station+18.5-inset,-8+inset,.043),
+              point(station+8.5+inset,-8+inset,.043)
+            ],"#ffc196",opacity*clarity,"light");
+          }
+        }
+      }
     } else shell(wall,level(-.15),wall,ceilingAt,slab);
 
     const inset=wall-side*.09;
@@ -3427,14 +3831,21 @@ function drawPanorama(heading,opacity=1,course=track,position=camera) {
   ctx.save();
   for(const [layer,image] of panoramas.get(course.index).entries()) {
     if(opacity<=0 || !image.complete || !image.naturalWidth) continue;
-    const parallax=(position.x*.000017+position.z*.000011)*(layer===0 ? .33 : 1);
+    const parallax=(course.index===9 || course.index===10) ? 0 :
+      (position.x*.000017+position.z*.000011)*(layer===0 ? .33 : 1);
     const center=heading/(2*Math.PI)+parallax+layer*.44;
     const photographic=course.index===9 || course.index===10;
-    const panoramaY=horizon-height*(photographic ? .49 : layer===0 ? .55 : .51);
-    const panoramaHeight=height*(photographic ? .82 : layer===0 ? .8 : .78);
     ctx.globalAlpha=(layer===0 ? .94 : .78)*opacity;
+    // These photos are limited-angle views. Use one 120-degree sector per copy,
+    // matching vertical pixel scale to the horizontal projection at screen center.
+    const sectorAngle=photographic ? 2*Math.PI/3 : 2*Math.PI;
+    const panoramaHeight=photographic
+      ? focal*sectorAngle*image.naturalHeight/image.naturalWidth
+      : height*(layer===0 ? .8 : .78);
+    const panoramaY=photographic ? horizon-panoramaHeight*.86 :
+      horizon-height*(layer===0 ? .55 : .51);
     const step=Math.max(12,Math.ceil(width/48));
-    const longitude=x=>(center+Math.atan2(x-width*.5,focal)/(2*Math.PI))*image.naturalWidth;
+    const longitude=x=>(center*2*Math.PI+Math.atan2(x-width*.5,focal))*image.naturalWidth/sectorAngle;
     for(let x=0;x<width;x+=step) {
       const w=Math.min(step,width-x);
       const start=longitude(x);
@@ -3466,18 +3877,17 @@ function drawTerminalText(message,color,scale=.063,y=.49) {
 
 const errorGlyphAlphabet="01#×+<>/–";
 
-function drawErrorGlyphs(seconds,intensity,overlay=false) {
+function drawErrorGlyphs(seconds,intensity) {
   const frame=Math.floor(seconds*mix(.8,3.2,intensity));
   const cycle=seconds*mix(.8,3.2,intensity)-frame;
   const alphabet=errorGlyphAlphabet;
   ctx.save();
   ctx.font=Math.round(clamp(width*.013,10,24))+"px Courier New, monospace";
-  ctx.globalAlpha=(overlay ? .34 : .64)*(.5+.5*Math.sin(cycle*Math.PI));
+  ctx.globalAlpha=.64*(.5+.5*Math.sin(cycle*Math.PI));
   for(let i=0;i<Math.floor(5+intensity*38);i++) {
     const seed=frame*81+i*13;
     const x=width*(hash(seed)%1);
     const y=height*(hash(seed+4)%1);
-    if(overlay && x>width*.32 && x<width*.68 && y>height*.39) continue;
     ctx.fillStyle=i%4===0 ? "#974857" : "#d16173";
     let glyphs="";
     for(let n=0;n<4+i%9;n++) glyphs+=alphabet[Math.floor((hash(seed+17+n)%1)*alphabet.length)];
@@ -3548,12 +3958,31 @@ function drawLostTime(seconds) {
     drawTerminalText("The key has been lost and suspected to have been","#e36b79",.034,.465);
     drawTerminalText("tampered with.","#e36b79",.034,.53);
     ctx.restore();
-  } else {
-    ctx.save();
-    ctx.globalAlpha=subtitleFade(seconds-16.5);
-    drawTerminalText("prepare to die","#e36b79");
-    ctx.restore();
   }
+}
+
+function drawErrorConnection(songProgress) {
+  if(songProgress<.5) return;
+  const progress=clamp((songProgress-.5)*2,0,1);
+  const percent=Math.floor(progress*100);
+  const barWidth=Math.min(width*.36,350);
+  const left=(width-barWidth)/2;
+  const top=clamp(height*.024,12,25);
+  ctx.save();
+  ctx.fillStyle="#061711ee";
+  ctx.fillRect(left-9,top-4,barWidth+18,39);
+  ctx.font="700 14px system-ui, sans-serif";
+  ctx.textBaseline="top";
+  ctx.fillStyle="#b5ffd1";
+  ctx.textAlign="left";
+  ctx.fillText("Connecting",left,top);
+  ctx.textAlign="right";
+  ctx.fillText(percent+"%",left+barWidth,top);
+  ctx.fillStyle="#29483a";
+  ctx.fillRect(left,top+23,barWidth,5);
+  ctx.fillStyle="#61ffa8";
+  ctx.fillRect(left,top+23,barWidth*progress,5);
+  ctx.restore();
 }
 
 function drawErrorRecovery(seconds) {
@@ -3587,18 +4016,52 @@ function drawErrorRoadTraces(a,b) {
   }
 }
 
-function errorHeartbeat(seconds) {
-  const intensity=errorProgress();
-  const phase=(seconds*1.12+seconds*intensity*intensity*.48)%1;
+function errorHeartbeat(seconds,progress=errorProgress()) {
+  const phase=(seconds*(.72+.38*progress))%1;
   const beat=Math.exp(-((phase-.16)**2)/.009)+.48*Math.exp(-((phase-.39)**2)/.006);
-  return smoothMemory(intensity)*(beat*mix(1.55,2.75,intensity)+intensity*.33);
+  return smoothMemory(progress)*(.22+.70*beat);
+}
+
+function drawRaceGlitches(seconds,progress) {
+  const spread=smoothMemory((progress-.22)/.72);
+  const clock=seconds*(.75+.85*progress);
+  const frame=Math.floor(clock);
+  const flash=Math.sin(Math.PI*(clock-frame))**2;
+  ctx.save();
+  ctx.font=Math.round(clamp(width*.015,11,26))+"px Courier New, monospace";
+  ctx.textAlign="left";
+  ctx.textBaseline="top";
+  for(let i=0;i<Math.floor(2+18*spread);i++) {
+    const seed=frame*997+i*31+370;
+    const blockWidth=width*mix(.018,.08+.18*spread,hash(seed+2)%1);
+    const blockHeight=height*mix(.018,.07+.22*spread,hash(seed+3)%1);
+    const x=width*(hash(seed)%1)-blockWidth*.5;
+    const y=height*(hash(seed+1)%1)-blockHeight*.5;
+    const nearRoad=x+blockWidth>width*.38 && x<width*.62 && y+blockHeight>height*.48;
+    ctx.globalAlpha=flash*(.23+.49*spread)*(nearRoad ? .38 : 1);
+    ctx.fillStyle=i%3===0 ? "#160408" : i%3===1 ? "#950e2d" : "#d02540";
+    ctx.fillRect(x,y,blockWidth,blockHeight);
+  }
+  for(let i=0;i<Math.floor(7+91*spread);i++) {
+    const seed=frame*991+i*29;
+    const x=width*(hash(seed)%1)-width*.035;
+    const y=height*(hash(seed+4)%1);
+    const nearRoad=x>width*.29 && x<width*.66 && y>height*.48;
+    ctx.globalAlpha=flash*(.30+.56*spread)*(nearRoad ? .42 : 1);
+    ctx.fillStyle=i%4===0 ? "#a42d45" : "#ff5269";
+    let glyphs="";
+    for(let n=0;n<6+i%12;n++) {
+      glyphs+=errorGlyphAlphabet[Math.floor((hash(seed+6+n)%1)*errorGlyphAlphabet.length)];
+    }
+    ctx.fillText(glyphs,x,y);
+  }
+  ctx.restore();
 }
 
 function drawErrorEffects() {
   const progress=errorProgress();
-  drawErrorGlyphs(run.elapsed,progress,true);
   const buildup=smoothMemory(progress);
-  const beat=errorHeartbeat(run.elapsed);
+  const beat=errorHeartbeat(run.elapsed,progress);
   const viewport=ctx.createRadialGradient(width*.5,height*.61,height*(.44-.24*buildup),width*.5,height*.61,
     Math.hypot(width*.54,height*.55)*mix(1,.48,buildup));
   viewport.addColorStop(0,"#12000500");
@@ -3606,6 +4069,8 @@ function drawErrorEffects() {
   viewport.addColorStop(1,"rgba(8,0,4,"+(.86+.14*buildup)*buildup+")");
   ctx.fillStyle=viewport;
   ctx.fillRect(0,0,width,height);
+  drawRaceGlitches(run.elapsed,progress);
+  drawErrorConnection(progress);
 }
 
 function drawStageTitle() {
@@ -3629,7 +4094,58 @@ function drawStageTitle() {
 let driftVisualRun, driftVisualTrack, driftVisualTime;
 let driftSamples=[];
 
-function drawDriftEffects(carPoint,groundY) {
+const fortressCueTime=60;
+
+function drawFortressCue(age) {
+  if(age<0 || age>=6) return;
+  ctx.save();
+  if(age<1.55) {
+    const decay=Math.exp(-age*4);
+    const x=width*.5+Math.sin(age*46)*width*.022*decay;
+    const y=height*.51+Math.sin(age*38)*height*.025*decay;
+    const diagonal=Math.hypot(width,height);
+    const flash=ctx.createRadialGradient(x,y,0,x,y,diagonal*.64);
+    flash.addColorStop(0,"#ffffff");
+    flash.addColorStop(.32,"#f0f5ff");
+    flash.addColorStop(1,"#93b9ff00");
+    ctx.globalAlpha=.87*Math.exp(-age*9);
+    ctx.fillStyle=flash;
+    ctx.fillRect(0,0,width,height);
+    for(const [delay,haloWidth,peak] of [[0,.12,1],[.16,.09,.79],[.34,.075,.58]]) {
+      const wave=(age-delay)/1.18;
+      if(wave<0 || wave>=1) continue;
+      const radius=diagonal*mix(.023,.66,1-(1-wave)**1.85);
+      const inner=Math.max(0,radius-diagonal*haloWidth*.48);
+      const halo=ctx.createRadialGradient(x,y,inner,x,y,radius+diagonal*haloWidth*.54);
+      halo.addColorStop(0,"#a7c5ff00");
+      halo.addColorStop(.48,"#d1e2ff72");
+      halo.addColorStop(.59,"#ffffff");
+      halo.addColorStop(.68,"#ebf2ffe0");
+      halo.addColorStop(1,"#b69cff00");
+      ctx.globalAlpha=peak*(1-wave**1.5);
+      ctx.fillStyle=halo;
+      ctx.fillRect(0,0,width,height);
+    }
+  }
+  const opacity=.86*smoothMemory((age-.18)/.6)*(1-smoothMemory((age-4.35)/1.65));
+  const size=Math.min(width*.093,height*.095,104);
+  const y=height*.34;
+  const tint=ctx.createLinearGradient(width*.25,0,width*.75,0);
+  tint.addColorStop(0,"#bce7ff");
+  tint.addColorStop(1,"#d6b9ff");
+  ctx.globalAlpha=opacity;
+  ctx.fillStyle=tint;
+  ctx.font='600 '+size+'px Georgia, serif';
+  ctx.textAlign="center";
+  ctx.textBaseline="middle";
+  ctx.shadowColor="#29234f";
+  ctx.shadowBlur=12;
+  ctx.fillText("Seeking this true realm —",width*.5,y,width*.90);
+  ctx.fillText("here is my home.",width*.5,y+size*1.07,width*.90);
+  ctx.restore();
+}
+
+function drawDriftEffects(carPoint,groundY,intensity=0) {
   if(driftVisualRun!==run || driftVisualTrack!==track) {
     driftSamples=[];
     driftVisualRun=run;
@@ -3637,6 +4153,7 @@ function drawDriftEffects(carPoint,groundY) {
     driftVisualTime=-Infinity;
   }
   const slip=Math.abs(angleDelta(run.velocityHeading,run.heading));
+  const smokeLife=.74+.52*intensity;
   if(state==="race" && run.drift && !run.airborne && sceneTime-driftVisualTime>=.023) {
     const anchors=[-1,1].map(side=>carPoint(side*.9,-1.45,.17));
     const marks=[-1,1].map(side=>({
@@ -3656,16 +4173,23 @@ function drawDriftEffects(carPoint,groundY) {
       for(const [wheel,mark] of sample.marks.entries()) {
         const prior=previous.marks[wheel];
         polygon([prior.a,prior.b,mark.b,mark.a],"#111426",.47*sample.slip*(1-age/2.6),"light");
+        if(intensity>0 && age<1.38) {
+          const from=previous.anchors[wheel];
+          const to=sample.anchors[wheel];
+          const lift=.12+.37*intensity;
+          polygon([from,to,{...to,y:to.y+lift},{...from,y:from.y+lift}],
+            wheel===0 ? "#8ae4ff" : "#d7a7ff",intensity*(.38+.62*sample.slip)*(1-age/1.38),"light");
+        }
       }
     }
-    if(age>.74 || index%2) continue;
+    if(age>smokeLife || index%2) continue;
     for(const [wheel,anchor] of sample.anchors.entries()) {
-      const spread=.14+age*(.9+sample.slip);
+      const spread=.14+age*(.9+sample.slip+1.05*intensity);
       const x=anchor.x-Math.sin(sample.heading)*age*2.1;
       const z=anchor.z-Math.cos(sample.heading)*age*2.1;
       const y=anchor.y+age*.76;
       const pointAt=(dx,dy)=>({x:x+camera.cos*dx,y:y+dy,z:z-camera.sin*dx});
-      const opacity=.31*sample.slip*(1-age/.74);
+      const opacity=(.31+.28*intensity)*sample.slip*(1-age/smokeLife);
       for(const ratio of [1,.64,.35]) {
         const radius=spread*ratio;
         const outline=Array.from({length:7},(_,part)=>{
@@ -3674,11 +4198,12 @@ function drawDriftEffects(carPoint,groundY) {
         });
         polygon(outline,tint,opacity*(ratio===1 ? .48 : .73),"light");
       }
-      if(age<.17 && sample.slip>.64 && track.index!==2 && track.index!==7) {
+      const sparkLife=.17+.17*intensity;
+      if(age<sparkLife && sample.slip>.64-.24*intensity && track.index!==2 && track.index!==7) {
         const spark=pointAt((wheel-.5)*age*8,.06+age*1.4);
         polygon([spark,{x:spark.x+.06,y:spark.y+.03,z:spark.z},
-          {x:spark.x-Math.sin(sample.heading)*.65,y:spark.y+.10,
-            z:spark.z-Math.cos(sample.heading)*.65}],"#ffd699",.89*(1-age/.17),"light");
+          {x:spark.x-Math.sin(sample.heading)*(.65+1.1*intensity),y:spark.y+.10,
+            z:spark.z-Math.cos(sample.heading)*(.65+1.1*intensity)}],intensity>0 ? "#dceaff" : "#ffd699",.89*(1-age/sparkLife),"light");
       }
     }
   }
@@ -3699,33 +4224,23 @@ function destructibleProps(from,to) {
 function updateDestruction(dt,previousS,previousLane) {
   const scenery=run.breakables;
   scenery.time+=dt;
-  if(scenery.time>=scenery.nextTraffic && run.s+65<track.length) {
-    const lane=scenery.serial%2 ? -6.1 : 6.1;
-    scenery.traffic.push({key:"traffic"+scenery.serial++,kind:"traffic",s:Math.min(run.s+225,track.length-12),lane});
-    scenery.nextTraffic=scenery.time+5.4;
-  }
   const carTravel=run.s-previousS;
   const props=destructibleProps(Math.min(run.s,previousS)-5,Math.max(run.s,previousS)+5);
-  for(const traffic of scenery.traffic) {
-    traffic.previous=traffic.s;
-    traffic.s-=31*dt;
-  }
-  for(const prop of [...props,...scenery.traffic]) {
+  for(const prop of props) {
     if(scenery.broken.has(prop.key)) continue;
-    const startGap=previousS-(prop.previous ?? prop.s);
+    const startGap=previousS-prop.s;
     const endGap=run.s-prop.s;
     const fraction=startGap===endGap ? 1 : clamp(startGap/(startGap-endGap),0,1);
-    const reach=prop.kind==="traffic" ? 4.6 : prop.kind==="rail" ? 4.2 : 2.7;
+    const reach=prop.kind==="rail" ? 4.2 : 2.7;
     if(Math.abs(mix(startGap,endGap,fraction))>reach ||
-      Math.abs(mix(previousLane,run.lateral,fraction)-prop.lane)>(prop.kind==="traffic" ? 2.05 : 1.35)) continue;
+      Math.abs(mix(previousLane,run.lateral,fraction)-prop.lane)>1.35) continue;
     const center=point(prop.s,prop.lane,.13);
     if(run.height-center.y>(prop.kind==="lamp" ? 4.6 : 1.5)) continue;
     scenery.broken.add(prop.key);
     scenery.debris.push({kind:prop.kind,center,time:scenery.time,seed:prop.s,
       momentum:clamp(Math.abs(carTravel)/Math.max(dt,.001)*.38,9,35)});
-    sound?.play("breakable",prop.kind==="traffic" ? 1 : .57);
+    sound?.play("breakable",.57);
   }
-  scenery.traffic=scenery.traffic.filter(prop=>prop.s>-8 && prop.s>run.s-65 && !scenery.broken.has(prop.key));
   scenery.debris=scenery.debris.filter(burst=>scenery.time-burst.time<1.55);
 }
 
@@ -3733,7 +4248,7 @@ const breakableColors={lamp:"#a6c7e0",rail:"#bac2cb",barrel:"#fa925d",traffic:"#
 
 function drawDestruction(distance) {
   const scenery=run.breakables;
-  for(const prop of [...destructibleProps(distance-55,distance+290),...scenery.traffic]) {
+  for(const prop of destructibleProps(distance-55,distance+290)) {
     if(scenery.broken.has(prop.key)) continue;
     const p=point(prop.s,prop.lane,.06);
     const colors=Array(5).fill(breakableColors[prop.kind]);
@@ -3747,44 +4262,91 @@ function drawDestruction(distance) {
     } else if(prop.kind==="barrel") {
       solid(p,.88,.88,1.02,colors,0,"metal");
       solid(p,.902,.902,.22,Array(5).fill("#fff0c2"),.48,"metal");
-    } else {
-      solid(p,2.05,4.5,.64,colors,.22,"metal");
-      solid(p,1.6,2.03,.54,Array(5).fill("#334e67"),.84,"metal");
-      for(const side of [-1,1]) {
-        solid(point(prop.s-2.28,prop.lane+side*.68),.48,.17,.21,Array(5).fill("#daeeff"),.52,"light");
-        for(const axle of [-1.46,1.46]) {
-          solid(point(prop.s+axle,prop.lane+side*.92),.36,.73,.64,Array(5).fill("#1d2636"),.015);
-        }
-      }
     }
   }
   for(const burst of scenery.debris) {
     const age=scenery.time-burst.time;
     const {center,seed,momentum,kind}=burst;
-    for(let i=0;i<(kind==="traffic" ? 27 : 13);i++) {
-      const bearing=center.h+(hash(seed+i*13)%1-.5)*3;
-      const travel=(momentum*.66+hash(seed+i*29)%1*14)*age;
+    for(let i=0;i<(kind==="traffic" ? 36 : 13);i++) {
+      const bearing=center.h+(hash(seed+i*13)%1-.5)*(kind==="traffic" ? 1.45 : 3);
+      const travel=(momentum*(kind==="traffic" ? 1 : .66)+hash(seed+i*29)%1*14)*age;
       const lift=(3+hash(seed+i*43)%1*8)*age-8.6*age*age;
       const size=.19+(hash(seed+i*71)%1)*.39;
       const piece={x:center.x+Math.sin(bearing)*travel,z:center.z+Math.cos(bearing)*travel,
         y:center.y+Math.max(.025,lift)+Math.max(0,1-age*1.5)*(i%5)*.18,h:bearing+age*(6+i%5)};
       const color=i%5===0 ? "#ffcf92" : i%3===0 ? "#29394a" : breakableColors[kind];
-      solid(piece,size,size*1.36,size*.55,Array(5).fill(color),0,i%5===0 && age<.4 ? "light" : "metal");
+      const burning=kind==="traffic" && i%4===0;
+      solid(piece,size*(burning ? 2.5 : 1),size*1.36,size*.55,Array(5).fill(color),0,i%5===0 && age<.4 ? "light" : "metal");
+      if(burning) {
+        const tail={...piece,x:piece.x-Math.sin(bearing)*(1.4+age*4),
+          z:piece.z-Math.cos(bearing)*(1.4+age*4),y:piece.y+.38};
+        const flame={...piece,y:piece.y+.7+Math.sin(sceneTime*30+i)*.19};
+        polygon([tail,{...piece,y:piece.y+.2},flame],i%8 ? "#ff7836" : "#ffdb77",clamp(1-age*.57,0,1),"light");
+      }
     }
   }
+}
+
+function drawInterceptorBlast(blast,age) {
+  const p=view(blast.center);
+  if(p.z<2 || age>=.75) return;
+  const x=width*.5+focal*p.x/p.z;
+  const y=height*.55-focal*p.y/p.z;
+  const radius=Math.min(height*.66,focal*(3+age*29)/p.z);
+  const fade=1-age/.75;
+  const fire=ctx.createRadialGradient(x,y,0,x,y,radius);
+  fire.addColorStop(0,"#fff9df");
+  fire.addColorStop(.19,"#ffd184");
+  fire.addColorStop(.49,"#ff682bba");
+  fire.addColorStop(1,"#a3261800");
+  ctx.save();
+  ctx.globalAlpha=fade*.95;
+  ctx.fillStyle=fire;
+  ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+  ctx.strokeStyle="#ffc77e";
+  ctx.globalAlpha=fade*.68;
+  ctx.lineWidth=Math.max(1,radius*.033*fade);
+  ctx.beginPath();
+  ctx.ellipse(x,y,radius*.93,radius*.57,0,0,Math.PI*2);
+  ctx.stroke();
+  ctx.strokeStyle="#fff1b0";
+  ctx.lineWidth=2;
+  ctx.beginPath();
+  for(let i=0;i<24;i++) {
+    const angle=i*2.399;
+    const travel=radius*(.24+(hash(blast.seed+i*23)%1)*.79);
+    const dx=Math.cos(angle)*travel,dy=Math.sin(angle)*travel*.74;
+    ctx.moveTo(x+dx*.64,y+dy*.64);
+    ctx.lineTo(x+dx,y+dy);
+  }
+  ctx.stroke();
+  ctx.restore();
 }
 
 function draw(s) {
   const demo = state==="menu";
   const rivalMarkers=[];
   const fortress=track.index===5 && !demo;
+  const freeRace=!demo && run.freeRace;
   const intro=fortress && run.transition?.kind==="fortressIntro" ? run.transition : null;
   const returnTime=intro ? Math.max(0,intro.time-(intro.whiteExtension || 0)-fortressRoadReveal) : 0;
   const pullback=intro ? Math.sin(Math.PI*smoothMemory(returnTime/3)) : 0;
-  if(fortress) focal=height*(.70-.095*pullback);
+  const cueAge=fortress && !freeRace && !run.competition && !run.transition ? run.elapsed-fortressCueTime : -1;
+  const build=.45*smoothMemory(cueAge/2.1)+.55*smoothMemory(cueAge/54);
+  const driftBuild=build*(run?.driftBlend ?? 0);
+  const shock=cueAge>=0 ? Math.sin(cueAge*21)*Math.exp(-cueAge*4.4) : 0;
+  const driftRoll=driftBuild*Math.sin((run?.heading ?? 0)-(run?.velocityHeading ?? 0))*.121;
+  const cueShake=shock*.058;
+  const blast=fortress && !run.transition ? run.breakables?.debris.findLast(piece=>piece.kind==="traffic") : null;
+  const blastAge=blast ? run.breakables.time-blast.time : Infinity;
+  const blastShake=blastAge<.47 ? Math.sin(blastAge*49)*(1-blastAge/.47)*.038 : 0;
+  if(fortress) {
+    const speedStretch=build*smoothMemory((run.speed-28)/72);
+    focal=height*(.70-.095*pullback-.117*speedStretch-.081*driftBuild-.084*shock);
+  }
   const car = point(s,demo ? 0 : run.lateral,.055);
-  const abyss=!demo && run.transition?.kind==="trophy" ? run.transition : null;
-  const falling=abyss ? clamp(abyss.time-8,0,5) : 0;
+  const abyss=!demo && run.transition?.kind==="coreFall" ? run.transition : null;
+  const falling=abyss ? Math.min(abyss.time,coreFallVisible) : 0;
   const groundY=car.y;
   if(!demo) {
     car.y=run.height+.055;
@@ -3805,21 +4367,23 @@ function draw(s) {
   const climbStart=track.ascentStart ?? track.cloudClimb;
   const climbing=climbStart!==null && s>=climbStart;
   const cameraHeight=diving ? car.y+5.3+diveSweep*7 : falling ? car.y+5.3 : Math.max(behind.y+2.1,climbing ? mix(chaseHeight,behind.y+5.6,.76) : chaseHeight);
-  const pulse=track.index===errorWorld && !demo && !run.transition ? errorHeartbeat(run.elapsed) : 0;
-  const shakeTime=run?.elapsed ?? 0;
-  const pulseRoll=pulse*(.019*Math.sin(shakeTime*35)+.011*Math.sin(shakeTime*53));
-  const pulsePitch=pulse*.012*Math.sin(shakeTime*42);
-  const cameraPitch=.118+falling*.069+diveSweep*.25+pulsePitch-(climbing ? Math.atan2(point(s+17).y-point(s-17).y,34)*.77 : 0);
+  const errorIntensity=track.index===errorWorld && !demo && !run.transition ? errorProgress() : 0;
+  const elapsed=run?.elapsed ?? 0;
+  const pulse=errorIntensity>0 ? errorHeartbeat(elapsed,errorIntensity) : 0;
+  const shakeTime=elapsed*(.56+.55*errorIntensity);
+  const pulseRoll=pulse*(.007*Math.sin(shakeTime*26)+.004*Math.sin(shakeTime*39));
+  const pulsePitch=pulse*.0045*Math.sin(shakeTime*31);
+  const cameraPitch=.118+falling*.069+diveSweep*.25+pulsePitch+blastShake*.53+shock*.024-driftBuild*.027-(climbing ? Math.atan2(point(s+17).y-point(s-17).y,34)*.77 : 0);
   camera = {pitchCos:Math.cos(cameraPitch),pitchSin:Math.sin(cameraPitch),x:car.x-Math.sin(h)*chase, y:cameraHeight,
     z:car.z-Math.cos(h)*chase,sin:Math.sin(h),cos:Math.cos(h),
-    rollSin:Math.sin(cameraLean+pulseRoll),rollCos:Math.cos(cameraLean+pulseRoll)};
+    rollSin:Math.sin(cameraLean+pulseRoll+cueShake+driftRoll+blastShake),rollCos:Math.cos(cameraLean+pulseRoll+cueShake+driftRoll+blastShake)};
   const sky = ctx.createLinearGradient(0,0,0,height*.56);
   const surfacing=track.index===2 && s>track.length-345;
   const air=surfacing ? clamp((camera.y-12)/11,0,1) : 0;
   const orbit=track.ascentStart!==null ? clamp((camera.y-48)/480,0,1) : 0;
   const neighbor=nextTrack(track);
   const approach=clamp(1-(track.length-s)/transitionRange,0,1);
-  const fade=run?.competition && !demo || track.index===4 || track.index===5 || track.index===7 || track.index===errorWorld ? 0 : approach*approach*(3-2*approach);
+  const fade=freeRace || run?.competition && !demo || track.index===4 || track.index===5 || track.index===7 || track.index===errorWorld ? 0 : approach*approach*(3-2*approach);
   const upper=orbit ? blendHex(track.sky,"#090d29",orbit) : blendHex(track.sky,"#4e96c4",air);
   const lower=orbit ? blendHex(track.horizon,"#263e78",orbit) : blendHex(track.horizon,"#d9eded",air);
   sky.addColorStop(0,track.index===7 ? "#121e3e" : blendHex(blendHex(upper,"#091127",.30),neighbor.sky,fade));
@@ -3827,12 +4391,12 @@ function draw(s) {
   sky.addColorStop(1,track.index===7 ? "#635977" : blendHex(lower,neighbor.horizon,fade));
   ctx.fillStyle=sky;
   ctx.fillRect(0,0,width,height);
-  if(track.index===4 || track.index===5) paintFortressSky(h,track.index===4 && !run?.memory ? .12 : 0);
+  if(track.index===4 || track.index===5) paintFortressSky(h,track.index===4 ? .12 : 0);
   if(track.index===6 && !run?.memory) paintFortressSky(h,.035,mix(.62,1,smoothMemory(orbit)));
-  const vistaFade=demo || run?.competition ? 0 : smoothMemory((approach-.12)/.79)*
+  const vistaFade=demo || freeRace || run?.competition ? 0 : smoothMemory((approach-.12)/.79)*
     Number(track.index!==4 && track.index!==5 && track.index!==7 && track.index!==errorWorld);
   if(track.index!==4 || run?.memory) drawPanorama(h,(1-vistaFade)*(intro ? smoothMemory(returnTime/2.6) : 1));
-  if(!demo && !run.competition && track.index!==4 && track.index!==5 && track.index!==7 && track.index!==errorWorld && track.length-s<transitionRange+450) {
+  if(!demo && !freeRace && !run.competition && track.index!==4 && track.index!==5 && track.index!==7 && track.index!==errorWorld && track.length-s<transitionRange+450) {
     // Match the incoming panorama to the same coordinate frame as the joined road.
     const endpoint=point(track.length);
     const dx=camera.x-endpoint.x, dz=camera.z-endpoint.z;
@@ -3847,6 +4411,9 @@ function draw(s) {
   if(track.index===7) {
     paintAurora();
     paintDreamClouds(s);
+  }
+  if(track.index!==4 && track.index!==5 && (track.index!==6 || run?.memory)) {
+    paintFortressSky(h,.02,track.index===errorWorld ? .32 : .68,false);
   }
   const sun={x:1800,y:860,z:2200};
   const projectedSun=view(sun);
@@ -3874,14 +4441,28 @@ function draw(s) {
   }
   endingScene(s);
   if(track.index!==4 && track.index!==errorWorld && run?.previous && !demo && s<165) renderJoinedCourse(run.previous,false,s);
-  if((demo || !run.competition) && track.index!==4 && track.index!==5 && track.index!==7 && track.index!==errorWorld && track.length-s<transitionRange) renderJoinedCourse(nextTrack(track),true,s);
+  if(!freeRace && (demo || !run.competition) && track.index!==4 && track.index!==5 && track.index!==7 && track.index!==errorWorld && track.length-s<transitionRange) renderJoinedCourse(nextTrack(track),true,s);
   const lookAhead=track.index===4 ? 1240 : 315;
   const openFinalStretch=track.index===errorWorld && !run?.competition;
   const roadEnd=openFinalStretch ? Math.min(track.points.length-2,Math.floor((s+400)/4)*4) :
     track.index!==4 && approach>0 ? track.length :
     Math.min(track.length,Math.floor((s+lookAhead)/4)*4);
   const roadStart=Math.max(0,Math.floor((s-230)/4)*4);
-  renderCourse(roadStart,roadEnd);
+  if(!abyss) {
+    renderCourse(roadStart,roadEnd);
+    if(!demo && run.core && !run.memory) {
+      const core=run.core;
+      for(let a=Math.max(core.start,roadStart);a<Math.min(core.end,roadEnd);a+=8) {
+        const b=Math.min(core.end,a+8);
+        strip(a,b,-20,20,"#422e4d",17,"metal");
+        for(const side of [-1,1]) {
+          polygon([point(a,side*20,-1),point(b,side*20,-1),
+            point(b,side*20,17),point(a,side*20,17)],"#4e3b58",1,"metal");
+          strip(a,b,side*13-.12,side*13+.12,"#ed657d",16.8,"light");
+        }
+      }
+    }
+  }
   if(openFinalStretch && s>track.bends.at(-1).end) {
     const horizon=Math.min(track.points.length-2,s+1240);
     if(horizon>roadEnd) {
@@ -3911,11 +4492,11 @@ function draw(s) {
         if(marker.z>4 && marker.z<235) rivalMarkers.push({marker,rank:index+1,color:driver.color});
       }
     }
-  } else if(!run?.memory && track.index===4 && s>=track.length-365) drawFinishPortal();
+  } else if(!freeRace && !run?.memory && track.index===4 && s>=track.length-365) drawFinishPortal();
   if(!demo && !run.memory && !run.transition) drawDestruction(s);
   if(abyss) abyssRoad(s,abyss);
-  if(track.index===5 && !demo && !abyss) drawRival(s);
-  if(track.index!==4 && track.index!==errorWorld && s<260) arrivalDetails();
+  if(!demo && !abyss && run.core && !run.memory) drawFortressCore(s);
+  if(!freeRace && track.index!==4 && track.index!==errorWorld && s<260) arrivalDetails();
 
   car.h = demo ? car.h-.12 : run.heading;
   const carPoint = (right,forward,up) => ({
@@ -3923,7 +4504,7 @@ function draw(s) {
     y:car.y+up+forward*(car.slope||0),
     z:car.z-Math.sin(car.h)*right+Math.cos(car.h)*forward
   });
-  if(!demo && !run.memory && !run.transition) drawDriftEffects(carPoint,groundY);
+  if(!demo && !run.memory && !run.transition) drawDriftEffects(carPoint,groundY,build);
   const shadow=offset=>({...carPoint(...offset,0),y:groundY+.013});
   polygon([shadow([-1.4,-2.7]),shadow([1.4,-2.7]),shadow([1.3,2.3]),shadow([-1.3,2.3])],"#081019",.48);
   if(depthRenderer?.vehicle) {
@@ -4013,20 +4594,25 @@ function draw(s) {
     ctx.fillRect(0,0,width,height);
   }
   const streakIntensity=fortress ? .27+.73*clamp(run.speed/95,0,1) : speedVisual*(track.index===7 ? .04 : .62);
+  const rush=build*smoothMemory(((run?.speed ?? 0)-20)/80);
   if(streakIntensity>.06) {
-    ctx.strokeStyle="rgba(172,230,255,"+streakIntensity*.38+")";
-    ctx.lineWidth=fortress ? 2.25 : 1.6;
+    ctx.strokeStyle="rgba(172,230,255,"+streakIntensity*(.38+.31*rush)+")";
+    ctx.lineWidth=fortress ? 2.25+1.05*rush : 1.6;
     ctx.beginPath();
-    for(let i=0;i<27;i++) {
+    for(let i=0;i<27+Math.round(38*rush);i++) {
       const angle=i*2.399;
-      const spread=.38+((hash(i+25)%1+sceneTime*2.2)%1)*.67;
+      const offset=.38+((hash(i+25)%1+sceneTime*2.2)%1)*.67;
+      const spread=offset+rush*.13;
+      const length=.055+streakIntensity*(.095+.23*rush+.22*driftBuild);
       const dx=Math.cos(angle)*width*.68, dy=Math.sin(angle)*height*.7;
       ctx.moveTo(width/2+dx*spread,height*.52+dy*spread);
-      ctx.lineTo(width/2+dx*(spread+.055+streakIntensity*.095),height*.52+dy*(spread+.055+streakIntensity*.095));
+      ctx.lineTo(width/2+dx*(spread+length),height*.52+dy*(spread+length));
     }
     ctx.stroke();
   }
   if(fortress) drawFortressStars(carPoint,streakIntensity);
+  if(blast) drawInterceptorBlast(blast,blastAge);
+  drawFortressCue(cueAge);
 
 }
 
@@ -4038,45 +4624,79 @@ function errorHudText(text) {
   }).join("");
 }
 
+const minimapPaths=new WeakMap();
+
+const mainlineAchievements={
+  4:"星河拂月，照无眠。",
+  [errorWorld]:"零日漏洞",
+  5:"历经失却，隐痛沥血，天穹尚晦，仍应相搏。",
+  7:"如果在终点，一个旅人......"
+};
+
+function updateAchievement() {
+  const popup=el("achievement");
+  const title=mainlineAchievements[track.index];
+  const age=run.elapsed;
+  const visible=Boolean(title && state==="race" && !run.competition && !run.freeRace &&
+    !run.transition && !run.dreamArrival && run.countdown<=0 && age<5.5);
+  popup.hidden=!visible;
+  if(!visible) return;
+  const label=el("achievement-title");
+  if(label.textContent!==title) {
+    label.textContent=title;
+    popup.style.setProperty("--achievement-fit",`${72/(title.length+4)}vw`);
+  }
+  const enter=1-(1-clamp(age/.18,0,1))**3;
+  const rebound=smoothMemory((age-.18)/.18);
+  const settle=smoothMemory((age-.36)/.23);
+  const scale=mix(.64,1.24,enter)-.28*rebound+.04*settle;
+  popup.style.setProperty("--achievement-flare",String(.58+.42*(1-smoothMemory((age-.18)/.8))));
+  popup.style.opacity=enter*(1-smoothMemory((age-4.75)/.75));
+  popup.style.transform=`translateX(${-110*(1-enter)+10*(enter-rebound)}px) scale(${scale})`;
+}
+
 function updateHud() {
-  el("timer").textContent = run.countdown>0 ? String(Math.ceil(run.countdown)) : time(run.elapsed);
-  el("turn").textContent = warning;
-  el("turn").hidden = !warning;
-  el("notice").textContent = noticeTime>0 ? notice : "";
-  const memory = run.memory && state!=="victory" ? memoryView() : null;
-  el("track").textContent = memory ? memory.course.name : track.name;
-  el("speed").textContent = Math.round((memory?.speed ?? run.speed)*3.6);
-  el("drift").textContent=memory ? "回忆巡航" : track.index===7 ? "梦境自动驾驶" : (run.autopilot ? "自动驾驶 · E 关闭" : run.airborne ? "飞跃中" : run.drift ? "漂移中" : "E 自动驾驶")+(run.rival ? (run.rival.s>run.s ? " · 第 2 名" : " · 第 1 名") : "");
-  const goal=run.competition ? raceFinishDistance() : track.length;
   const errorHud=track.index===errorWorld;
-  el("hud").classList.toggle("is-error-world",errorHud);
-  el("progress").classList.toggle("is-error-world",errorHud);
-  el("speed-unit").textContent=errorHud ? errorHudText("km/h") : "km/h";
-  el("hud-controls").textContent=errorHud ? errorHudText("S 刹车 · R 重开 · Esc 暂停") : "E 自动驾驶 · S 刹车 · R 重开 · Esc 暂停";
-  el("progress").max=goal;
-  el("distance").textContent = `${(Math.min(run.s,goal)/1000).toFixed(2)} / ${(goal/1000).toFixed(2)} km`;
+  const memory=run.memory && state!=="victory" ? memoryView() : null;
+  const goal=run.competition ? raceFinishDistance() : run.freeRace ? freeRaceFinishDistance() : track.length;
+  let drift=memory ? "回忆巡航" : track.index===7 && !run.freeRace ? "梦境自动驾驶" : (run.autopilot ? "自动驾驶 · E 关闭" : run.airborne ? "飞跃中" : run.drift ? "漂移中" : "E 自动驾驶")+(run.rival ? (run.rival.s>run.s ? " · 第 2 名" : " · 第 1 名") : "");
+  if(run.core) drift=run.autopilot ? "自动驾驶 · Shift+E 切换" : "E 导弹 · Shift+E 自动驾驶";
+  let distance=`${(Math.min(run.s,goal)/1000).toFixed(2)} / ${(goal/1000).toFixed(2)} km`;
   if(run.competition) {
     const race=run.competition;
     if(state!=="raceResult") {
       const rank=racePositions().findIndex(driver=>driver.player)+1;
-      el("drift").textContent="竞速 "+(race.stage+1)+" / 3 · 第 "+rank+" / 7 名";
-    }
-    else el("drift").textContent="竞速结束 · 第 "+race.rank+" / 7 名";
-    el("distance").textContent=race.times.slice(0,race.stage).map((seconds,index)=>"第 "+(index+1)+" 段 "+time(seconds)).join("　") || "第 1 段";
+      drift="竞速 "+(race.stage+1)+" / 3 · 第 "+rank+" / 7 名";
+    } else drift="竞速结束 · 第 "+race.rank+" / 7 名";
+    distance=race.times.slice(0,race.stage).map((seconds,index)=>"第 "+(index+1)+" 段 "+time(seconds)).join("　") || "第 1 段";
   }
-  if(track.index===errorWorld && !run.competition) {
-    el("distance").textContent="";
-    el("progress").max=1;
-    el("progress").value=errorProgress();
-  } else {
-    el("progress").value=run.s;
-  }
-  if(errorHud) {
-    for(const id of ["track","timer","speed","turn","notice","distance"]) {
-      const field=el(id);
-      field.textContent=errorHudText(field.textContent);
-    }
-    el("drift").textContent=run.competition ? errorHudText(el("drift").textContent) : "";
+  const songProgress=errorHud && !run.competition;
+  const progress=el("progress");
+  el("hud").classList.toggle("is-error-world",errorHud);
+  progress.classList.toggle("is-error-world",errorHud);
+  const max=songProgress ? 1 : goal;
+  if(progress.max!==max) progress.max=max;
+  const value=songProgress ? errorProgress() : Math.min(run.s,goal);
+  if(progress.value!==value) progress.value=value;
+  const assistedBend=run.assistDriving && !run.autopilot && !run.transition && run.countdown<=0 && track.bends.find(bend=>bend.end>run.s);
+  const keyPrompt=assistedBend && run.confirmedBend!==assistedBend && assistedBend.start-run.s<=145 ?
+    (assistedBend.direction<0 ? "← / A · 向左" : "→ / D · 向右") : "";
+  el("turn").hidden=!(keyPrompt || warning);
+  const labels={
+    timer:run.countdown>0 ? String(Math.ceil(run.countdown)) : time(run.elapsed),
+    turn:keyPrompt || warning,
+    notice:noticeTime>0 ? notice : "",
+    track:memory ? memory.course.name : track.name,
+    speed:String(Math.round((memory?.speed ?? run.speed)*3.6)),
+    drift:songProgress ? "" : drift,
+    distance:songProgress ? "" : distance,
+    "speed-unit":"km/h",
+    "hud-controls":errorHud ? "S 刹车 · R 重开 · Esc 暂停" : "E 自动驾驶 · S 刹车 · R 重开 · Esc 暂停"
+  };
+  for(const [id,label] of Object.entries(labels)) {
+    const field=el(id);
+    const text=errorHud && !(id==="turn" && keyPrompt) ? errorHudText(label) : label;
+    if(field.textContent!==text) field.textContent=text;
   }
   const mapTrack=memory?.course ?? track;
   const {minX,maxX,minZ,maxZ} = mapTrack.bounds;
@@ -4084,11 +4704,21 @@ function updateHud() {
   const x = p => 76+(p.x-(maxX+minX)/2)*scale;
   const y = p => 56-(p.z-(maxZ+minZ)/2)*scale;
   map.clearRect(0,0,152,112);
-  map.beginPath();
-  mapTrack.route.forEach(p=>map.lineTo(x(p),y(p)));
   map.strokeStyle="#d2e5e6";
   map.lineWidth=1.7;
-  map.stroke();
+  if(typeof Path2D==="function") {
+    let outline=minimapPaths.get(mapTrack);
+    if(!outline) {
+      outline=new Path2D();
+      for(const p of mapTrack.route) outline.lineTo(x(p),y(p));
+      minimapPaths.set(mapTrack,outline);
+    }
+    map.stroke(outline);
+  } else {
+    map.beginPath();
+    for(const p of mapTrack.route) map.lineTo(x(p),y(p));
+    map.stroke();
+  }
   const car = memory ? mapTrack.points[Math.floor(memory.s)] : point(run.s,run.lateral);
   map.beginPath();
   map.arc(x(car),y(car),4,0,Math.PI*2);
@@ -4103,6 +4733,14 @@ function updateHud() {
 }
 
 window.addEventListener("keydown",event=>{
+  if(poemEnding) return;
+  if(state==="story") {
+    if(event.code==="Space") {
+      event.preventDefault();
+      if(!event.repeat) advanceStory();
+    } else if(event.code==="Escape") showMenu();
+    return;
+  }
   if (event.code==="Escape" && !event.repeat) {
     if(state==="race") pause();
     else if(state==="pause") resume();
@@ -4116,11 +4754,25 @@ window.addEventListener("keydown",event=>{
   }
   if(event.code==="KeyR" && !event.repeat) {
     if(run.competition) startRace(run.competition.route);
-    else start(track.index);
+    else start(track.index,null,null,run.freeRace);
   }
   if(run.memory || ["fortressIntro","racePortal"].includes(run.transition?.kind)) return;
-  if(state==="race" && (track.index!==7 || run.competition) && event.code==="KeyE" && !event.repeat) {
+  if(state==="race" && run.assistDriving && !run.autopilot &&
+    ["KeyA","KeyD","ArrowLeft","ArrowRight"].includes(event.code)) {
     event.preventDefault();
+    if(!event.repeat && run.countdown<=0 && !run.transition) {
+      const bend=track.bends.find(bend=>bend.end>run.s);
+      const direction=event.code==="KeyA" || event.code==="ArrowLeft" ? -1 : 1;
+      if(bend && bend.start-run.s<=145 && bend.direction===direction) run.confirmedBend=bend;
+    }
+    return;
+  }
+  if(state==="race" && (track.index!==7 || run.competition || run.freeRace) && event.code==="KeyE" && !event.repeat) {
+    event.preventDefault();
+    if(run.core && !event.shiftKey) {
+      fireCoreMissile();
+      return;
+    }
     run.autopilot=!run.autopilot;
     run.cruise=null;
     if(run.autopilot) run.uAssist=run.uEntry=null;
@@ -4141,12 +4793,16 @@ document.addEventListener("visibilitychange",()=>{if(document.hidden && state===
 function dreamEffects() {
   const caption=el("finale-caption");
   const sequence=state!=="menu" ? run?.transition : undefined;
-  const blackout=sequence?.kind==="trophy" ? clamp((sequence.time-8)/5,0,1) : 0;
+  const fall=sequence?.kind==="coreFall" ? sequence.time : 0;
+  const blackout=smoothMemory((fall-(coreFallVisible-.65))/.65);
   const entering=state!=="menu" ? run?.dreamArrival || 0 : 0;
+  const text=fall>=coreFallCaptionStart && fall<coreFallCaptionEnd ? "I......win?" : "";
+  if(caption.textContent!==text) caption.textContent=text;
   caption.hidden=!blackout && !entering;
-  caption.style.backgroundColor=blackout ? "rgba(0,0,0,"+blackout+")" : entering ? "rgba(0,0,0,"+clamp((entering-1.55)/1.45,0,1)+")" : "";
+  caption.style.backgroundColor=caption.hidden ? "" :
+    "rgba(0,0,0,"+Math.max(blackout,smoothMemory(entering/dreamFadeDuration))+")";
 
-  if(state==="menu" || track.index!==7 || (run.memory && state!=="victory")) return;
+  if(state==="menu" || track.index!==7 || run.freeRace || (run.memory && state!=="victory")) return;
   const veil=ctx.createRadialGradient(width*.5,height*.49,height*.12,width*.5,height*.49,width*.62);
   veil.addColorStop(0,"#cbd9ff00");
   veil.addColorStop(.5,"#b697ef16");
@@ -4190,19 +4846,113 @@ function drawMemoryClock() {
 }
 
 let last = 0;
+const endingPoem=`I see this racer.
+He thinks we are only the end of this race.
+
+It matters not. He thinks we belong to this world.
+
+I like this racer. He ran well. He did not stop.
+He reads our thoughts, as one reads the traces left by wind and aurora upon the earth.
+
+While he was wrapped in the dream of speed, he remembered all of this.
+Broken walls crushed beneath his wheels, long nights echoed by his engine’s roar, silent streets veiled by the aurora.
+
+Speed is a language. Sharp, burning, braver than facing the despair beneath the dome.
+
+What did this racer dream of?
+He dreamed of a crumbling city, choking air, land sacrificed to a plan.
+He dreamed of his war machine’s roar, the struggle in every bend, breakthrough after breakthrough along the blockade.
+He dreamed of the charge, of resistance, of shattering the machine that rewrote the world.
+
+He crossed the wasteland, cleared the ruins, pressed onward toward the floating fortress.
+He came not to conquer, but to take back the breath the earth was owed.
+
+The mechanism breaks.
+The Aurora Sanctum Project grinds to a halt.
+The stagnant luminous mist drifts apart, and the wind is free again.
+
+Do you hear it?
+The echo of the engine still rolls across the land.
+All the dangers you braved, all the despair you bore, were not in vain.
+
+And the world says:
+You gripped the steering wheel amid stillness and death.
+And the world says:
+You stood against power with speed.
+And the world says:
+You did not bow in the wasteland.
+And the world says:
+You won the daylight back for this land.
+
+Dust settles slowly.
+The roar of the race car fades away.
+The journey has reached its end.
+But the road still waits for you.`;
+const poemDuration=116;
+let poemEnding=null;
+
+function beginPoemEnding() {
+  const audio=el("ending-music");
+  audio.currentTime=0;
+  audio.muted=el("sound").getAttribute?.("aria-pressed")==="false";
+  const ending={elapsed:0,audio,failed:typeof audio.play!=="function"};
+  poemEnding=ending;
+  audio.play?.()?.catch(()=>{ending.failed=true;});
+  const poem=el("ending-poem");
+  poem.textContent=endingPoem;
+  poem.style.transform="translateY(100vh)";
+  el("ending-title").hidden=true;
+  el("ending").hidden=false;
+  el("hud").hidden=true;
+}
+
+function advancePoemEnding(dt) {
+  const ending=poemEnding;
+  ending.elapsed+=dt;
+  const {audio}=ending;
+  audio.muted=el("sound").getAttribute?.("aria-pressed")==="false";
+  const elapsed=ending.failed || audio.error ? ending.elapsed :
+    audio.ended ? poemDuration : (audio.currentTime || 0);
+  const poem=el("ending-poem");
+  const progress=clamp(elapsed/poemDuration,0,1);
+  poem.style.transform="translateY("+(height-(height+(poem.offsetHeight||0))*progress)+"px)";
+  poem.hidden=progress>=1;
+  if(progress>=1) {
+    ending.blackTime=ending.blackTime===undefined ? 0 : ending.blackTime+dt;
+    el("ending-title").hidden=ending.blackTime<2;
+    if(ending.blackTime>=5) showMenu();
+  }
+}
+
 function frame(now) {
+  if(document.hidden) {
+    last=0;
+    requestAnimationFrame(frame);
+    return;
+  }
   const maxFrameTime=state==="race" && (run?.autopilot || run?.memory) ? 1 : .05;
   const dt=last ? clamp((now-last)/1000,0,maxFrameTime) : 0;
   last = now;
-  const ratio = Math.min(window.devicePixelRatio || 1,2.5,Math.sqrt(6_500_000/(canvas.clientWidth*canvas.clientHeight)));
   width = canvas.clientWidth;
   height = canvas.clientHeight;
+  const ratio = Math.min(window.devicePixelRatio || 1,2.5,Math.sqrt(6_500_000/(width*height)));
   const pixelWidth = Math.round(width*ratio), pixelHeight = Math.round(height*ratio);
   if(canvas.width!==pixelWidth || canvas.height!==pixelHeight) {
     canvas.width=pixelWidth;
     canvas.height=pixelHeight;
   }
   ctx.setTransform(ratio,0,0,ratio,0,0);
+  if(poemEnding) {
+    sound?.update(track,nextTrack(track),run,"ending",dt);
+    advancePoemEnding(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
+  if(state==="story") {
+    drawStory(dt);
+    requestAnimationFrame(frame);
+    return;
+  }
   const speedEffect=state==="menu" ? 0 : clamp((run.speed-28)/80,0,1);
   const leanTarget=state==="menu" ? 0 : run.steering*(.022+run.driftBlend*.035);
   cameraLean=mix(cameraLean,leanTarget,1-Math.exp(-7*dt));
@@ -4219,7 +4969,7 @@ function frame(now) {
     const steps=Math.max(1,Math.ceil(dt*120));
     for(let i=0;i<steps && state==="race";i++) drive(dt*(run.autopilot && run.countdown<=0 ? 1 : slow)/steps);
   }
-  if(!developerMode && !run?.competition && state==="race" && track.index===7 && run.countdown<=0) {
+  if(!developerMode && !run?.competition && !run?.freeRace && state==="race" && track.index===7 && run.countdown<=0) {
     advanceMemory(dt);
     if(run.memory) warning="";
   }
@@ -4229,15 +4979,28 @@ function frame(now) {
     run.victoryTime-=dt;
     if(run.victoryTime<=0) showMenu();
   }
-  if(state!=="menu") updateHud();
+  if(state!=="menu") {
+    updateHud();
+    updateAchievement();
+  }
   if(run) sound?.update(track,nextTrack(track),run,state,dt);
   const intro=state!=="menu" && run?.transition?.kind==="fortressIntro";
   const blackout=state!=="menu" && ["lostTime","fortressExit"].includes(run?.transition?.kind);
   const errorReveal=state!=="menu" && run?.transition?.kind==="errorReveal";
-  el("hud").hidden=state==="menu" || intro===true || blackout===true || errorReveal===true;
+  const coreBlackout=state!=="menu" && run?.transition?.kind==="coreFall" &&
+    run.transition.time>=coreFallVisible;
+  el("hud").hidden=state==="menu" || intro===true || blackout===true || errorReveal===true || coreBlackout;
+  if(coreBlackout) {
+    dreamEffects();
+    requestAnimationFrame(frame);
+    return;
+  }
   if(blackout) {
     if(run.transition.kind==="lostTime") drawLostTime(run.transition.time);
-    else drawErrorRecovery(run.transition.time);
+    else {
+      drawErrorRecovery(run.transition.time);
+      if(run.transition.time<.65) drawErrorConnection(1);
+    }
   }
   else if(intro) drawFortressArrival(run.transition.time-(run.transition.whiteExtension || 0));
   else if(state!=="menu" && state!=="victory" && run.memory) drawMemoryView();

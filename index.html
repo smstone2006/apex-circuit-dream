@@ -6,8 +6,13 @@
 <header><strong>极限弯道 · 绮梦版</strong><span>APEX CIRCUIT</span></header>
 <button id="sound" type="button" aria-label="游戏声音" aria-pressed="true">声音开</button>
 <main id="menu">
-<div class="intro"><p class="accent">主线竞速</p><h1>主线模式</h1><p>穿越城市、原野、深海、冰川、航天基地、千星城、错误世界、穹顶圣城与梦境。任选一张地图开始计时赛。</p></div>
-<button id="race-mode" class="card" style="--tint:#34396b" type="button"><strong>竞速模式</strong><span>单机 · 随机三张地图 · 6 名 AI 对手</span></button>
+<div class="menu-modes">
+  <button id="mainline-reset" class="card" type="button" style="--tint:#38414e">重置主线</button>
+  <button id="story-start" class="card" type="button" style="--tint:#394068"><strong>开始主线</strong></button>
+  <button id="driving-mode" class="card" type="button" style="--tint:#354858" aria-pressed="false">驾驶方式 · 原版</button>
+  <button id="race-mode" class="card" type="button" style="--tint:#34396b"><strong>竞速模式</strong></button>
+</div>
+<div class="map-selection"><h2 id="map-selection-title">自由竞速</h2><button id="map-selection-back" type="button" hidden>返回自由竞速</button></div>
 <div id="tracks"></div>
 <div class="music-picker">
 <button id="developer-mode" type="button" aria-pressed="false">开发者模式 · ⌘Q</button>
@@ -27,8 +32,17 @@
     <button id="race-draw-cancel" type="button">取消</button>
   </div>
 </section>
+<section id="story" hidden tabindex="0" aria-label="主线序章">
+  <p id="story-text" lang="en"></p>
+  <small id="story-hint" hidden>点击屏幕或按空格继续</small>
+</section>
+<section id="ending" hidden aria-label="终章">
+  <audio id="ending-music" src="ending-music.mp3" preload="auto"></audio>
+  <p id="ending-poem" lang="en"></p><strong id="ending-title" hidden>to you</strong>
+</section>
 <section id="hud" hidden>
 <div class="top"><div><strong id="track"></strong><div id="timer"></div></div><canvas id="map" width="152" height="112" aria-label="赛道小地图"></canvas></div>
+<div id="achievement" role="status" hidden><small>已达成</small><strong id="achievement-title"></strong><span class="achievement-stars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
 <div id="turn"></div><div id="notice" role="status"></div>
 <div class="bottom"><div><strong id="speed">0</strong> <small id="speed-unit">km/h</small><div id="drift"></div></div><div class="progress"><div id="distance"></div><progress id="progress"></progress></div><small id="hud-controls">E 自动驾驶 · S 刹车 · R 重开 · Esc 暂停</small></div>
 </section>

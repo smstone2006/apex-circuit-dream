@@ -9,7 +9,7 @@ const raceSound = (() => {
     {index:5,media:new window.Audio("fortress-music.mp3"),volume:.48,loop:true,playing:false},
     {index:0,media:new window.Audio("city-music.mp3"),volume:.50,loop:true,playing:false},
     {index:1,media:new window.Audio("windmill-music.mp3"),volume:.50,loop:true,playing:false},
-    {index:3,media:new window.Audio("glacier-music.mp3"),volume:1,loop:true,playing:false},
+    {index:3,media:new window.Audio("glacier-music.mp3"),volume:.58,loop:true,playing:false},
     {index:8,media:new window.Audio("lost-time.mp3"),volume:.56,loop:false,playing:false},
     {index:6,media:new window.Audio("launch-music.mp3"),volume:.50,loop:false,playing:false}
   ];
@@ -182,9 +182,18 @@ const raceSound = (() => {
     if(event==="abyss") {
       burst(1350,145,2.8,.43,"lowpass");
       sweep(138,34,3.2,.22,"triangle");
-    } else if(event==="trophy") {
-      sweep(172,54,.29,.15,"triangle");
-      burst(810,220,.33,.28,"bandpass");
+    } else if(event==="storyShockwave") {
+      burst(2650,460,.33,.28,"bandpass",master);
+      burst(540,68,1.7,.48,"lowpass",master);
+      sweep(92,32,1.45,.24,"triangle",master);
+    } else if(event==="storyKeystroke") {
+      const pitch=1550+Math.random()*650;
+      burst(pitch,690,.038,.14,"bandpass",master);
+      sweep(pitch*.39,290,.025,.045,"triangle",master);
+    } else if(event==="interceptorExplosion") {
+      burst(3400,480,.29,.43,"bandpass");
+      burst(420,76,.69,.64,"lowpass");
+      sweep(106,32,.62,.30,"triangle");
     } else if(event==="breakable") {
       burst(3100,560,.24,.45*amount,"bandpass",effects);
       burst(690,140,.26,.26*amount,"lowpass",effects);
@@ -289,9 +298,8 @@ const raceSound = (() => {
   function update(course,next,run,state,dt=0) {
     const racing=state==="race";
     const transition=run.transition;
-    const fortressChase=transition?.kind==="trophy" && transition.time<8;
     const soundtrackIndex=course.index>=9 ? 0 : course.index;
-    const leaving=transition && transition.kind!=="fortressIntro" && !fortressChase;
+    const leaving=transition && transition.kind!=="fortressIntro";
     const outgoing=courseMusic.some(({index,media})=>index!==soundtrackIndex && media.volume>0);
     for(const soundtrack of courseMusic) {
       const {index,media,volume}=soundtrack;
@@ -310,7 +318,7 @@ const raceSound = (() => {
       soundtrack.playing=playing;
       if(!active && !playing && media.currentTime>0) media.currentTime=0;
     }
-    const inDream=course.index===7 && state!=="menu";
+    const inDream=course.index===7 && state!=="menu" && state!=="ending";
     const dreamGain=state==="victory" ? Math.max(0,((run.victoryTime ?? 3)-1.55)/1.45) :
       Math.min(1,run.elapsed/1.1);
     const dreamPlaying=inDream && !outgoing && !leaving && run.countdown<=0 && (racing || state==="victory" && dreamGain>0);
@@ -319,8 +327,8 @@ const raceSound = (() => {
     const now=context.currentTime;
     if(now-lastUpdate<.032) return;
     lastUpdate=now;
-    const dream=course.index===7 || run.transition?.kind==="trophy";
-    const fall=run.transition?.kind==="trophy" ? Math.max(0,Math.min(1,(run.transition.time-8)/5)) : 0;
+    const dream=course.index===7 || run.transition?.kind==="coreFall";
+    const fall=run.transition?.kind==="coreFall" ? Math.max(0,Math.min(1,run.transition.time/2.6)) : 0;
     set(effects.gain,(dream ? .5 : 1)*(1-fall),dream ? .18 : .48);
     playCanon(now,dreamPlaying && !custom,dreamGain);
     set(ambience.gain,["lostTime","fortressExit"].includes(run.transition?.kind) ? 0 : racing ? .60 : .11,.25);
@@ -333,7 +341,7 @@ const raceSound = (() => {
     const blend=Math.max(0,Math.min(1,1-(course.length-run.s)/160));
     for(let i=0;i<maps.length;i++) {
       const level=(i===currentAmbience ? 1-blend : 0)+(i===nextAmbience ? blend : 0);
-      set(maps[i].gain,level*(i===5 ? .57 : i===6 ? .83 : 1),.26);
+      set(maps[i].gain,level*(i===3 ? .57 : i===5 ? .57 : i===6 ? .83 : 1),.26);
     }
 
     if(index===1 || next.index===1) {
