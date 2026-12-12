@@ -1,30 +1,48 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>极限弯道 · 绮梦版 | 主线模式</title><link rel="stylesheet" href="style.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>穹尽驰光 | 主线模式</title><link rel="stylesheet" href="style.css"></head>
 <body>
 <canvas id="scene" aria-label="3D 赛车赛道"></canvas>
-<header><strong>极限弯道 · 绮梦版</strong><span>APEX CIRCUIT</span></header>
+<header><strong>穹尽驰光</strong></header>
 <button id="sound" type="button" aria-label="游戏声音" aria-pressed="true">声音开</button>
 <button id="home-music-start" type="button" hidden>播放主界面音乐</button>
-<main id="menu">
-<div class="menu-modes">
-  <button id="mainline-reset" class="card" type="button" style="--tint:#38414e">重置主线</button>
-  <button id="story-start" class="card" type="button" style="--tint:#394068"><strong>开始主线</strong></button>
-  <button id="driving-mode" class="card" type="button" style="--tint:#354858" aria-pressed="false">驾驶方式 · 原版</button>
-  <button id="turbo-mode" class="card" type="button" style="--tint:#543957" aria-pressed="false">极速模式 · 关</button>
+<main id="menu" class="home-screen">
+<details id="home-settings">
+  <summary><span>设置</span><span>关闭设置</span></summary>
+  <div class="home-settings-panel">
+    <h2>游戏设置</h2>
+    <div class="settings-grid">
+      <button id="graphics-mode" class="settings-switch" type="button" role="switch" aria-checked="false">画质 · 原版</button>
+      <button id="home-sound" class="settings-switch" type="button" role="switch" aria-checked="true">声音开</button>
+      <button id="driving-mode" class="settings-switch" type="button" role="switch" aria-checked="false">驾驶方式 · 原版</button>
+      <button id="short-mainline" class="settings-switch" type="button" role="switch" aria-checked="false">主线短地图 · 关</button>
+      <button id="story-language" class="settings-switch" type="button" role="switch" aria-checked="false">剧情 · English</button>
+      <button id="device-mode" class="settings-switch" type="button" role="switch" aria-checked="false">操作 · 电脑端</button>
+      <button id="developer-mode" class="settings-switch" type="button" role="switch" aria-checked="false">开发者模式 · ⌘Q</button>
+      <label class="settings-range"><span>极速模式 <output id="turbo-value">关</output></span>
+        <input id="turbo-mode" type="range" min="1" max="3" step="1" value="1">
+        <span class="range-labels"><span>关</span><span>2 倍速</span><span>3 倍速</span></span>
+      </label>
+    </div>
+    <div id="mobile-settings" class="menu-modes" hidden><button id="gyro-enable" class="card" type="button" style="--tint:#344f64">启用或校准陀螺仪</button><span id="gyro-status" role="status"></span></div>
+    <div class="settings-actions">
+      <button id="mainline-complete" class="card" type="button" style="--tint:#455573">完结第一章</button>
+      <button id="mainline-reset" class="card" type="button" style="--tint:#38414e">重置主线</button>
+    </div>
+  </div>
+</details>
+<div class="menu-modes home-modes">
+  <button id="story-start" class="card" type="button" style="--tint:#394068"><strong>主线模式</strong></button>
   <button id="race-mode" class="card" type="button" style="--tint:#34396b"><strong>竞速模式</strong></button>
+  <button id="free-race" class="card" type="button" style="--tint:#244e57"><strong>自由竞速</strong></button>
 </div>
-<div class="map-selection"><h2 id="map-selection-title">自由竞速</h2><button id="map-selection-back" type="button" hidden>返回自由竞速</button></div>
+<div class="map-selection"><h2 id="map-selection-title">自由竞速</h2><button id="map-selection-back" type="button" hidden>返回主界面</button><button id="mainline-skip" type="button" hidden>跳关</button></div>
+<button id="chapter-two-back" type="button" hidden>返回主界面</button>
 <div id="tracks"></div>
-<div class="music-picker">
-<button id="developer-mode" type="button" aria-pressed="false">开发者模式 · ⌘Q</button>
-<label for="dream-recording">导入梦境配乐</label>
-<input id="dream-recording" type="file" accept="video/*,audio/*,.mov,.mp4,.webm">
-<button id="dream-reset" type="button" hidden>恢复《卡农》</button>
-<span id="dream-music-status" role="status">选择含音乐的录屏</span>
-</div>
+
 <div class="controls"><span><kbd>A</kbd> <kbd>D</kbd> 转向</span><span>点按 <kbd>W</kbd> · <kbd>A</kbd> <kbd>D</kbd> 控制漂移</span><span><kbd>S</kbd> 刹车 · 自动油门</span></div>
 </main>
+<div id="mainline-entry" hidden aria-hidden="true"></div>
 <div id="mainline-load" hidden role="status"><span id="mainline-load-label"></span></div>
 <section id="race-draw" hidden aria-label="随机抽取赛道">
   <div class="panel">
@@ -39,21 +57,58 @@
   <p id="story-text" lang="en"></p>
   <small id="story-hint" hidden>点击屏幕或按空格继续</small>
 </section>
+<section id="error-failure" hidden tabindex="0" aria-label="失真裂隙结局">
+  <p id="error-failure-text" lang="zh-CN"></p>
+  <small id="error-failure-hint" hidden>点击屏幕或按空格继续</small>
+</section>
 <section id="ending" hidden aria-label="终章">
   <audio id="ending-music" src="ending-music.mp3" preload="auto"></audio>
   <p id="ending-poem" lang="en"></p><strong id="ending-title" hidden>to you</strong>
 </section>
 <section id="hud" hidden>
+<div id="stage-subtitles" lang="zh-CN">
+  <div id="stage-story" hidden></div>
+</div>
 <div class="top"><div><strong id="track"></strong><div id="timer"></div></div><canvas id="map" width="152" height="112" aria-label="赛道小地图"></canvas></div>
 <div id="achievement" role="status" hidden><small>已达成</small><strong id="achievement-title"></strong><span class="achievement-stars" aria-hidden="true"><i></i><i></i><i></i><i></i></span></div>
 <div id="turn"></div><div id="notice" role="status"></div>
-<div class="bottom"><div><strong id="speed">0</strong> <small id="speed-unit">km/h</small><div id="drift"></div></div><div class="progress"><div id="distance"></div><progress id="progress"></progress></div><small id="hud-controls">E 自动驾驶 · S 刹车 · R 重开 · Esc 暂停</small></div>
+<div class="bottom"><div><strong id="speed">0</strong> <small id="speed-unit">km/h</small><div id="drift"></div><div id="assist-prompt"></div></div><div class="progress"><div id="stage-dialogue" hidden><strong id="stage-dialogue-speaker"></strong><span id="stage-dialogue-text"></span></div><div id="distance"></div><progress id="progress"></progress></div><small id="hud-controls">E 自动驾驶 · S 刹车 · R 重开 · Esc 暂停</small></div>
 </section>
+<aside id="route-unlock" hidden aria-label="主线路线解锁">
+  <div class="unlock-route">
+    <span id="unlock-from"></span>
+    <div id="unlock-link">
+      <progress id="unlock-progress" max="1" value="0" aria-label="地点破译进度"></progress>
+      <span class="unlock-pulse" aria-hidden="true"></span>
+    </div>
+    <strong id="unlock-to"></strong>
+  </div>
+  <div id="unlock-message" role="status"></div>
+</aside>
 <div id="finale-caption" role="status" hidden></div>
 <section id="overlay" hidden><div class="panel"><p class="accent" id="eyebrow">主线模式</p><h2 id="result"></h2><p id="detail"></p><div id="actions"></div></div></section>
+<div id="mobile-controls" hidden aria-label="触屏赛车控制">
+  <div class="mobile-toolbar">
+    <button type="button" data-drive-key="Escape">设置</button>
+    <button id="mobile-exit" type="button">退出</button>
+  </div>
+  <div class="mobile-steering">
+    <button type="button" data-drive-key="KeyA" aria-label="左转">◀</button>
+    <button type="button" data-drive-key="KeyD" aria-label="右转">▶</button>
+  </div>
+  <div class="mobile-actions">
+    <button class="mobile-drift" type="button" data-drive-key="KeyW">漂移</button>
+    <button type="button" data-drive-key="KeyS">刹车</button>
+    <button type="button" data-drive-key="KeyE" data-shift="true">自动</button>
+    <button id="mobile-missile" type="button" data-drive-key="KeyE" hidden>发射</button>
+    <button id="mobile-dodge" type="button" data-drive-key="KeyF" hidden>躲避</button>
+  </div>
+</div>
 <script src="vendor/three.min.js"></script>
 <script src="renderer.js"></script>
 <script src="dream-music.js"></script>
 <script src="sound.js"></script>
 <script src="game.js"></script>
+<div id="chapter-two-caption" hidden><strong></strong><p></p><small></small></div>
+<script src="chapter-two.js"></script>
 </body></html>

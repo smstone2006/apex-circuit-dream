@@ -185,16 +185,18 @@ function createDepthRenderer() {
           uv.y+=sin(uv.x*18.-distortionTime*9.)*heartbeat*.005*envelope;
         }
         vec4 base=texture2D(frame,uv);
+        vec3 bloom=vec3(0.);
+        #ifndef SIMPLE_GRAPHICS
         vec4 horizontal=(texture2D(frame,uv+vec2(pixel.x,0.))+texture2D(frame,uv-vec2(pixel.x,0.)))*.5;
         vec4 vertical=(texture2D(frame,uv+vec2(0.,pixel.y))+texture2D(frame,uv-vec2(0.,pixel.y)))*.5;
         float edgeX=length(base.rgb-horizontal.rgb)+abs(base.a-horizontal.a);
         float edgeY=length(base.rgb-vertical.rgb)+abs(base.a-vertical.a);
         vec4 neighbors=edgeX>edgeY ? horizontal : vertical;
         base=mix(base,neighbors,smoothstep(.08,.40,max(edgeX,edgeY))*.32);
-        vec3 bloom=vec3(0.);
         vec2 bloomOffset;
         ${bloomSamples}
         bloom*=glow/12.;
+        #endif
         if(protectVehicle) {
           vec4 car=texture2D(vehicleFrame,screenUv);
           base=car+base*(1.-car.a);
@@ -371,16 +373,22 @@ function createDepthRenderer() {
     }
     const normal=batch.geometry.attributes.normal;
     const position=batch.positions;
+    const smooth=batch.smoothNormals;
+    const normals=normal.array;
     for(let i=0;i<position.length;i+=9) {
+      if(smooth[i]!==undefined && smooth[i+3]!==undefined && smooth[i+6]!==undefined) {
+        for(let j=i;j<i+9;j++) normals[j]=smooth[j];
+        continue;
+      }
       const ax=position[i+3]-position[i],ay=position[i+4]-position[i+1],az=position[i+5]-position[i+2];
       const bx=position[i+6]-position[i],by=position[i+7]-position[i+1],bz=position[i+8]-position[i+2];
       const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
       const length=Math.hypot(nx,ny,nz)||1;
       const flatX=nx/length,flatY=ny/length,flatZ=nz/length;
       for(let j=i;j<i+9;j+=3) {
-        normal.array[j]=batch.smoothNormals[j] ?? flatX;
-        normal.array[j+1]=batch.smoothNormals[j+1] ?? flatY;
-        normal.array[j+2]=batch.smoothNormals[j+2] ?? flatZ;
+        normals[j]=smooth[j] ?? flatX;
+        normals[j+1]=smooth[j+1] ?? flatY;
+        normals[j+2]=smooth[j+2] ?? flatZ;
       }
     }
     normal.updateRange.offset=0;
@@ -423,6 +431,13 @@ function createDepthRenderer() {
   const sunDirection=new T.Vector3();
 
   return {
+    setSimpleGraphics(enabled) {
+      if(renderer.shadowMap.enabled===!enabled) return;
+      renderer.shadowMap.enabled=!enabled;
+      if(enabled) post.defines.SIMPLE_GRAPHICS=1;
+      else delete post.defines.SIMPLE_GRAPHICS;
+      post.needsUpdate=true;
+    },
     setVehicleVisible(visible) { vehicle.visible=visible; },
     vehicle(origin,right,up,back) {
       placeVehicle(vehicle,origin,right,up,back);
@@ -484,8 +499,9 @@ function createDepthRenderer() {
         0,0,-1.000625,-2.000625,0,0,-1,0);
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       scene.fog.color.set(theme.horizon);
-      scene.fog.density=[.00079,.00074,.0018,.00084,.00050,.00060,.00083,.00093,.00122,.00073,.00081][theme.index];
-      const lighting=courseLighting[theme.index];
+      const visualIndex=theme.visualIndex ?? theme.index;
+      scene.fog.density=theme.fogDensity ?? [.00079,.00074,.0018,.00084,.00050,.00060,.00083,.00093,.00122,.00073,.00081][visualIndex];
+      const lighting=courseLighting[visualIndex];
       ambient.color.set(lighting[0]);
       sun.color.set(lighting[1]);
       const errorWorld=theme.index===8;
@@ -498,7 +514,7 @@ function createDepthRenderer() {
       sun.target.position.set(0,-3,-51);
       sun.position.copy(sun.target.position).addScaledVector(direction,137);
       for(const batch of batches.values()) submit(batch);
-      const current=grades[theme.index];
+      const current=grades[visualIndex];
       const target=grades[theme.hazeTarget]||current;
       const blend=theme.hazeMix||0;
       for(const [uniform,key] of [["shadowTint",0],["lightTint",1]]) {

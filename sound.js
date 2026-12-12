@@ -59,9 +59,12 @@ const raceSound = (() => {
   let muted=false, lastTick=-1, lastMap=-1, nextAccent=0, lastUpdate=-1;
   try { muted=localStorage.getItem("apex-dream-muted")==="true"; } catch {}
   const control=document.getElementById("sound");
+  const homeControl=document.getElementById("home-sound");
   const label=()=>{
     control.textContent=muted ? "声音关" : "声音开";
     control.setAttribute("aria-pressed",String(!muted));
+    homeControl.textContent=control.textContent;
+    homeControl.setAttribute("aria-checked",String(!muted));
   };
   label();
 
@@ -176,11 +179,11 @@ const raceSound = (() => {
     voice.onended=()=>{voice.disconnect();level.disconnect();};
   }
 
-  function burst(hz,end,duration,volume,type="lowpass",output=effects) {
-    const at=context.currentTime;
+  function burst(hz,end,duration,volume,type="lowpass",output=effects,delay=0) {
+    const at=context.currentTime+delay;
     const level=gain(output);
     const shaping=filter(level,type,hz);
-    const source=noiseSource(shaping);
+    const source=noiseSource(shaping,delay>0);
     shaping.frequency.exponentialRampToValueAtTime(end,at+duration);
     level.gain.setValueAtTime(.0001,at);
     level.gain.exponentialRampToValueAtTime(volume,at+Math.min(.13,duration*.22));
@@ -195,10 +198,24 @@ const raceSound = (() => {
     if(event==="abyss") {
       burst(1350,145,2.8,.43,"lowpass");
       sweep(138,34,3.2,.22,"triangle");
+    } else if(event==="fortressCollapse") {
+      burst(3200,280,.30,.49*amount,"bandpass",master);
+      burst(760,58,2.7,.54*amount,"lowpass",master);
+      sweep(89,24,2.9,.31*amount,"sine",master);
+      sweep(121,43,1.15,.18*amount,"triangle",master,.05);
+      sweep(238,51,1.35,.09*amount,"triangle",master,.34);
+      burst(960,110,1.45,.19*amount,"bandpass",master,.62);
+      burst(660,72,2.15,.125*amount,"lowpass",master,1.48);
+      burst(425,48,2.75,.075*amount,"lowpass",master,2.62);
+      burst(265,40,2.25,.038*amount,"lowpass",master,3.92);
     } else if(event==="storyShockwave") {
       burst(2650,460,.33,.28*amount,"bandpass",master);
       burst(540,68,1.7,.48*amount,"lowpass",master);
       sweep(92,32,1.45,.24*amount,"triangle",master);
+    } else if(event==="routeConnected") {
+      sweep(590,820,.14,.09,"sine",master);
+      sweep(890,1180,.26,.10,"sine",master,.075);
+      burst(1900,720,.19,.07,"bandpass",master);
     } else if(event==="storyKeystroke") {
       const pitch=1550+Math.random()*650;
       burst(pitch,690,.038,.14,"bandpass",master);
@@ -311,13 +328,16 @@ const raceSound = (() => {
   function update(course,next,run,state,dt=0) {
     const racing=state==="race";
     const transition=run.transition;
-    const soundtrackIndex=course.index>=9 ? 0 : course.index;
+    const soundtrackIndex=course.chapterTwo ? -1 : course.index>=9 ? 0 : course.index;
     const leaving=transition && transition.kind!=="fortressIntro";
     const outgoing=courseMusic.some(({index,media})=>index!==soundtrackIndex && media.volume>0);
     for(const soundtrack of courseMusic) {
       const {index,media,volume}=soundtrack;
       const active=soundtrackIndex===index && state!=="menu";
-      if(index===8 && media.playbackRate!==run.speedScale) media.playbackRate=run.speedScale;
+      if(index===8) {
+        const rate=run.speedScale;
+        if(media.playbackRate!==rate) media.playbackRate=rate;
+      }
       const wanted=active && racing && run.countdown<=0 && !leaving && !outgoing;
       media.muted=muted;
       if(state==="pause") continue;
@@ -408,7 +428,7 @@ const raceSound = (() => {
       lastMap=index;
       nextAccent=now+(index===6 ? .3 : .65);
     }
-    if(index!==8 && tick===0 && now>=nextAccent) {
+    if(!course.chapterTwo && index!==8 && tick===0 && now>=nextAccent) {
       if(!muted) accent(index,fraction);
       nextAccent=now+[2.4,2.8,3.5,2.2,4.4,20,5.3,3.8][index]+Math.random()*1.35;
     }
@@ -432,7 +452,8 @@ const raceSound = (() => {
     }
     if(context) set(master.gain,muted ? 0 : .71);
   };
-  if(!Audio) control.hidden=true;
+  homeControl.onclick=control.onclick;
+  if(!Audio) control.hidden=homeControl.hidden=true;
   function finishMainlineSelect() {
     waitingForMainlineMusic=false;
     resumeMenuMusic();
